@@ -1,0 +1,61 @@
+name: Build iOS 8-11 Classic IPA (armv7 + arm64)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Theos + Linux iOS Toolchain + iOS 11.2 SDK (armv7 + arm64)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git curl unzip zip fakeroot ldid xz-utils perl
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/toolchain/linux" "$HOME/theos/sdks"
+          # Download Theos Linux iOS Clang toolchain (supports armv7 + arm64!)
+          TOOLCHAIN_URL=$(curl -s https://api.github.com/repos/CRKatri/llvm-project/releases/latest | grep -oE 'https://[^"]+iOSToolchain[^"]+\.tar\.xz' | head -n 1)
+          if [ -z "$TOOLCHAIN_URL" ]; then
+            TOOLCHAIN_URL="https://github.com/sbingner/llvm-project/releases/download/v10.0.0-1/linux-ios-arm64e-clang-toolchain.tar.lzma"
+          fi
+          echo "Toolchain URL: $TOOLCHAIN_URL"
+          curl -L "$TOOLCHAIN_URL" -o /tmp/toolchain.archive
+          mkdir -p "$HOME/theos/toolchain/linux/iphone"
+          tar -xf /tmp/toolchain.archive -C "$HOME/theos/toolchain/linux/iphone" --strip-components=1 || tar -xf /tmp/toolchain.archive -C "$HOME/theos/toolchain/linux/iphone"
+          # Download iPhoneOS11.2.sdk (supports armv7 32-bit + arm64 64-bit, deployment target iOS 8.0+)
+          curl -L https://github.com/theos/sdks/archive/refs/heads/master.zip -o /tmp/sdks.zip
+          unzip -q /tmp/sdks.zip "sdks-master/iPhoneOS11.2.sdk/*" -d /tmp/sdks_ext
+          mv /tmp/sdks_ext/sdks-master/iPhoneOS11.2.sdk "$HOME/theos/sdks/"
+          ls -la "$HOME/theos/sdks/iPhoneOS11.2.sdk"
+          ls -la "$HOME/theos/toolchain/linux/iphone/bin" | head -n 20
+
+      - name: Build BitChordClassic (armv7 + arm64, iOS 8.0+)
+        env:
+          THEOS: /home/runner/theos
+        run: |
+          make -j4 THEOS="$THEOS"
+          APP_DIR=".theos/obj/BitChordClassic.app"
+          test -d "$APP_DIR"
+          cp Resources/Info.plist "$APP_DIR/Info.plist"
+          cp Resources/*.png "$APP_DIR/"
+          file "$APP_DIR/BitChordClassic"
+
+      - name: Package unsigned IPA (AppSync / Legacy iOS Kit / Sideloadly)
+        run: |
+          mkdir -p build_ipa/Payload
+          cp -R .theos/obj/BitChordClassic.app build_ipa/Payload/
+          cd build_ipa
+          zip -r -y ../BitChordClassic-iOS8-armv7-arm64.ipa Payload
+          ls -lh ../BitChordClassic-iOS8-armv7-arm64.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BitChordClassic-iOS8-IPA
+          path: BitChordClassic-iOS8-armv7-arm64.ipa
