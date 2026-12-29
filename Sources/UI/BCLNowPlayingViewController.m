@@ -72,9 +72,20 @@
             fromVC.view.frame = CGRectMake(0, miniY, fullBounds.size.width, fullBounds.size.height);
             fromVC.view.alpha = 0.0;
         } completion:^(BOOL finished) {
-            [dim removeFromSuperview];
-            fromVC.view.alpha = 1.0;
-            [ctx completeTransition:![ctx transitionWasCancelled]];
+            BOOL cancelled = [ctx transitionWasCancelled];
+            if (cancelled) {
+                fromVC.view.frame = fullBounds;
+                fromVC.view.alpha = 1.0;
+                dim.alpha = 1.0;
+                toVC.view.transform = CGAffineTransformMakeScale(0.95, 0.95);
+                self.tabBarView.transform = CGAffineTransformMakeTranslation(0, 120);
+                self.miniPlayerView.transform = CGAffineTransformMakeTranslation(0, 120);
+                self.miniPlayerView.alpha = 0.0;
+            } else {
+                [dim removeFromSuperview];
+                fromVC.view.alpha = 1.0;
+            }
+            [ctx completeTransition:!cancelled];
         }];
     }
 }
@@ -523,6 +534,12 @@
 @property (nonatomic, copy, nullable) NSString *lastTrackId;
 @property (nonatomic, strong) UIColor *controlsPrimary;
 @property (nonatomic, strong) UIColor *controlsSecondary;
+@property (nonatomic, strong, nullable) UIPercentDrivenInteractiveTransition *interactiveDismiss;
+@property (nonatomic, assign) NSInteger panAxis; // 0=none, 1=vertical, 2=horizontal
+@property (nonatomic, strong, nullable) UIImageView *adjacentArtworkView;
+@property (nonatomic, weak, nullable) NSURLSessionDataTask *adjacentImgTask;
+@property (nonatomic, assign) NSInteger adjacentDirection;
+@property (nonatomic, assign) BOOL adjacentHasTarget;
 @end
 
 @implementation BCLNowPlayingViewController
@@ -717,25 +734,138 @@
     }];
 }
 
+- (nullable BCLTrack *)adjacentTrackForDirection:(NSInteger)dir {
+    BCLAudioPlayer *pm = [BCLAudioPlayer sharedPlayer];
+    NSArray<BCLTrack *> *q = pm.queue;
+    if (q.count == 0) return nil;
+    NSInteger idx = pm.currentIndex + dir;
+    if (idx >= 0 && idx < (NSInteger)q.count) return q[idx];
+    if (pm.repeatMode == BCLRepeatModeAll) return dir > 0 ? q.firstObject : q.lastObject;
+    return nil;
+}
+
+- (void)cleanupAdjacentArtwork {
+    [self.adjacentImgTask cancel];
+    self.adjacentImgTask = nil;
+    [self.adjacentArtworkView removeFromSuperview];
+    self.adjacentArtworkView = nil;
+    self.adjacentDirection = 0;
+    self.adjacentHasTarget = NO;
+}
+
+- (void)prepareAdjacentArtworkForDirection:(NSInteger)dir {
+    if (self.adjacentDirection == dir && self.adjacentArtworkView) return;
+    [self cleanupAdjacentArtwork];
+    self.adjacentDirection = dir;
+    BCLTrack *target = [self adjacentTrackForDirection:dir];
+    if (!target) {
+        self.adjacentHasTarget = NO;
+        return;
+    }
+    self.adjacentHasTarget = YES;
+    UIImageView *iv = [[UIImageView alloc] initWithFrame:self.artworkView.frame];
+    iv.contentMode = UIViewContentModeScaleAspectFill;
+    iv.clipsToBounds = YES;
+    iv.image = [BCLTheme artworkPlaceholder];
+    CGFloat w = self.view.bounds.size.width;
+    iv.transform = CGAffineTransformMakeTranslation(dir > 0 ? w : -w, 0);
+    [self.view insertSubview:iv aboveSubview:self.artworkView];
+    self.adjacentArtworkView = iv;
+    __weak UIImageView *weakIV = iv;
+    self.adjacentImgTask = [[BCLImageLoader sharedLoader] loadURL:(target.highResArtworkURL ?: target.artworkURL) completion:^(UIImage *img) {
+        if (img) weakIV.image = img;
+    }];
+}
+
 - (void)handlePanDismiss:(UIPanGestureRecognizer *)pan {
     CGPoint tr = [pan translationInView:self.view];
     CGPoint vel = [pan velocityInView:self.view];
-    if (pan.state == UIGestureRecognizerStateChanged) {
-        CGFloat dy = MAX(0, tr.y);
-        CGFloat scale = MAX(0.92, 1.0 - (dy / 1400.0));
-        self.view.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(scale, scale), CGAffineTransformMakeTranslation(0, dy));
-        self.view.layer.cornerRadius = MIN(16.0, dy / 10.0);
-        self.view.clipsToBounds = YES;
-    } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
-        if (tr.y > 90 || vel.y > 450) {
-            [self dismissViewControllerAnimated:YES completion:nil];
-        } else {
-            [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.6 options:0 animations:^{
-                self.view.transform = CGAffineTransformIdentity;
-                self.view.layer.cornerRadius = 0;
-            } completion:nil];
+    CGFloat w = MAX(self.view.bounds.size.width, 320.0);
+
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        self.panAxis = 0;
+    } else if (pan.state == UIGestureRecognizerStateChanged) {
+        if (self.panAxis == 0) {
+            if (fabs(tr.x) < 6 && fabs(tr.y) < 6) return;
+            BOOL inArt = CGRectContainsPoint(self.artworkView.frame, [pan locationInView:self.view]);
+            if (inArt && fabs(tr.x) > fabs(tr.y)) {
+                self.panAxis = 2;
+            } else if (tr.y > 0 && fabs(tr.y) >= fabs(tr.x)) {
+                self.panAxis = 1;
+                self.interactiveDismiss = [[UIPercentDrivenInteractiveTransition alloc] init];
+                [self dismissViewControllerAnimated:YES completion:nil];
+            } else {
+                return;
+            }
         }
+        if (self.panAxis == 1) {
+            CGFloat progress = MIN(MAX(tr.y / 300.0, 0.0), 1.0);
+            [self.interactiveDismiss updateInteractiveTransition:progress];
+        } else if (self.panAxis == 2) {
+            NSInteger dir = (tr.x < 0) ? 1 : -1;
+            if (dir != self.adjacentDirection) [self prepareAdjacentArtworkForDirection:dir];
+            if (self.adjacentHasTarget) {
+                CGFloat ratio = MIN(fabs(tr.x) / w, 1.0);
+                self.artworkView.transform = CGAffineTransformMakeTranslation(tr.x, 0);
+                self.titleLabel.alpha = MAX(0.35, 1.0 - ratio * 0.8);
+                self.artistLabel.alpha = MAX(0.35, 1.0 - ratio * 0.8);
+                self.adjacentArtworkView.transform = CGAffineTransformMakeTranslation((dir > 0 ? w : -w) + tr.x, 0);
+            } else {
+                // Rubber-band resistance when at start/end of queue
+                CGFloat resisted = MAX(-46.0, MIN(46.0, tr.x * 0.24));
+                self.artworkView.transform = CGAffineTransformMakeTranslation(resisted, 0);
+            }
+        }
+    } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
+        if (self.panAxis == 1) {
+            CGFloat progress = MIN(MAX(tr.y / 300.0, 0.0), 1.0);
+            BOOL finish = (pan.state == UIGestureRecognizerStateEnded) && (progress > 0.28 || vel.y > 420);
+            if (finish) [self.interactiveDismiss finishInteractiveTransition];
+            else [self.interactiveDismiss cancelInteractiveTransition];
+            self.interactiveDismiss = nil;
+        } else if (self.panAxis == 2) {
+            NSInteger dir = self.adjacentDirection;
+            BOOL commit = (pan.state == UIGestureRecognizerStateEnded) && self.adjacentHasTarget &&
+                          (fabs(tr.x) > w * 0.28 || (dir > 0 ? vel.x < -420 : vel.x > 420));
+            if (commit) {
+                CGFloat exitX = (dir > 0) ? -w : w;
+                [UIView animateWithDuration:0.34 delay:0 usingSpringWithDamping:0.88 initialSpringVelocity:0.45 options:0 animations:^{
+                    self.artworkView.transform = CGAffineTransformMakeTranslation(exitX, 0);
+                    self.adjacentArtworkView.transform = CGAffineTransformIdentity;
+                    self.titleLabel.alpha = 0.2;
+                    self.artistLabel.alpha = 0.2;
+                } completion:^(BOOL finished) {
+                    if (self.adjacentArtworkView.image) {
+                        self.artworkView.image = self.adjacentArtworkView.image;
+                        [self applyCoverArtTint:self.adjacentArtworkView.image];
+                    }
+                    self.artworkView.transform = CGAffineTransformIdentity;
+                    [self cleanupAdjacentArtwork];
+                    if (dir > 0) [[BCLAudioPlayer sharedPlayer] nextTrack];
+                    else [[BCLAudioPlayer sharedPlayer] previousTrack];
+                    [UIView animateWithDuration:0.25 animations:^{
+                        self.titleLabel.alpha = 1.0;
+                        self.artistLabel.alpha = 1.0;
+                    }];
+                }];
+            } else {
+                CGFloat startX = (dir > 0) ? w : -w;
+                [UIView animateWithDuration:0.40 delay:0 usingSpringWithDamping:(self.adjacentHasTarget ? 0.85 : 0.56) initialSpringVelocity:(self.adjacentHasTarget ? 0.4 : 0.75) options:0 animations:^{
+                    self.artworkView.transform = CGAffineTransformIdentity;
+                    self.adjacentArtworkView.transform = CGAffineTransformMakeTranslation(startX, 0);
+                    self.titleLabel.alpha = 1.0;
+                    self.artistLabel.alpha = 1.0;
+                } completion:^(BOOL finished) {
+                    [self cleanupAdjacentArtwork];
+                }];
+            }
+        }
+        self.panAxis = 0;
     }
+}
+
+- (id<UIViewControllerInteractiveTransitioning>)interactionControllerForDismissal:(id<UIViewControllerAnimatedTransitioning>)animator {
+    return self.interactiveDismiss;
 }
 
 - (id<UIViewControllerAnimatedTransitioning>)animationControllerForPresentedController:(UIViewController *)presented presentingController:(UIViewController *)presenting sourceController:(UIViewController *)source {
