@@ -324,12 +324,19 @@
         return;
     }
     const int dim = 16;
-    uint8_t rgba[dim * dim * 4];
-    memset(rgba, 0, sizeof(rgba));
+    uint8_t *rgba = (uint8_t *)calloc(dim * dim * 4, 1);
+    if (!rgba) {
+        *bgOut = [self backgroundColor];
+        *primaryOut = [self textPrimary];
+        *secondaryOut = [self textSecondary];
+        if (isDarkOut) *isDarkOut = [self isDark];
+        return;
+    }
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
     CGContextRef ctx = CGBitmapContextCreate(rgba, dim, dim, 8, dim * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
     CGColorSpaceRelease(cs);
     if (!ctx) {
+        free(rgba);
         *bgOut = [self backgroundColor];
         *primaryOut = [self textPrimary];
         *secondaryOut = [self textSecondary];
@@ -359,6 +366,7 @@
     double r = (weight > 0) ? (sumR / weight) : 0.95;
     double g = (weight > 0) ? (sumG / weight) : 0.95;
     double b = (weight > 0) ? (sumB / weight) : 0.95;
+    free(rgba);
 
     // Gentle saturation boost so colors feel rich like Apple Music iOS 8.4 (Ray of Light / American Beauty)
     UIColor *rawColor = [UIColor colorWithRed:r green:g blue:b alpha:1.0];
