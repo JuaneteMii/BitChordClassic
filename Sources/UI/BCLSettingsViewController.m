@@ -198,7 +198,7 @@
     cell.detailTextLabel.textColor = [BCLTheme textSecondary];
     if (indexPath.row == 0) {
         cell.textLabel.text = @"BitChord Classic";
-        cell.detailTextLabel.text = @"v1.5.0 (iOS 8–11)";
+        cell.detailTextLabel.text = @"v1.5.1 (iOS 8–11)";
     } else {
         cell.textLabel.text = [BCLL10n t:@"System Version" es:@"Versión del sistema"];
         cell.detailTextLabel.text = [NSString stringWithFormat:@"iOS %@", [UIDevice currentDevice].systemVersion];

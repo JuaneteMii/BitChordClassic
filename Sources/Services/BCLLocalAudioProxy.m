@@ -206,8 +206,8 @@
     if (![self sendAll:fd bytes:headerData.bytes length:headerData.length]) return;
     if ([method isEqualToString:@"HEAD"]) return;
 
-    // Fetch upstream in fast 512 KB chunks so googlevideo never throttles or drops the connection
-    const long long chunkSize = 512 * 1024;
+    // Fetch upstream in fast 256 KB chunks with &range= query param (prevents googlevideo 1-min cutoff!)
+    const long long chunkSize = 256 * 1024;
     long long cursor = rangeStart;
     while (cursor <= rangeEnd) {
         long long chunkEnd = MIN(cursor + chunkSize - 1, rangeEnd);
@@ -249,25 +249,45 @@
     return found;
 }
 
-- (nullable NSData *)fetchChunkFromStream:(BCLResolvedStream *)stream start:(long long)start end:(long long)end {
-    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-    __block NSData *result = nil;
-
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:stream.url];
-    [req setValue:[NSString stringWithFormat:@"bytes=%lld-%lld", start, end] forHTTPHeaderField:@"Range"];
-    for (NSString *k in stream.headers) {
-        [req setValue:stream.headers[k] forHTTPHeaderField:k];
+- (NSURL *)rangedURLForStream:(BCLResolvedStream *)stream start:(long long)start end:(long long)end {
+    NSString *abs = stream.url.absoluteString ?: @"";
+    if ([abs containsString:@"googlevideo.com"]) {
+        NSString *sep = [abs containsString:@"?"] ? @"&" : @"?";
+        NSString *ranged = [NSString stringWithFormat:@"%@%@range=%lld-%lld", abs, sep, start, end];
+        NSURL *u = [NSURL URLWithString:ranged];
+        if (u) return u;
     }
+    return stream.url;
+}
 
-    [[self.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        if (!error && data.length > 0) {
-            result = data;
+- (nullable NSData *)fetchChunkFromStream:(BCLResolvedStream *)stream start:(long long)start end:(long long)end {
+    BOOL isGoogleVideo = [stream.url.absoluteString containsString:@"googlevideo.com"];
+    for (int attempt = 0; attempt < 3; attempt++) {
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        __block NSData *result = nil;
+
+        NSURL *reqURL = isGoogleVideo ? [self rangedURLForStream:stream start:start end:end] : stream.url;
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:reqURL];
+        if (!isGoogleVideo) {
+            [req setValue:[NSString stringWithFormat:@"bytes=%lld-%lld", start, end] forHTTPHeaderField:@"Range"];
         }
-        dispatch_semaphore_signal(sem);
-    }] resume];
+        for (NSString *k in stream.headers) {
+            [req setValue:stream.headers[k] forHTTPHeaderField:k];
+        }
 
-    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)));
-    return result;
+        [[self.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 200;
+            if (!error && (status == 200 || status == 206) && data.length > 0) {
+                result = data;
+            }
+            dispatch_semaphore_signal(sem);
+        }] resume];
+
+        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)));
+        if (result.length > 0) return result;
+        usleep(150000);
+    }
+    return nil;
 }
 
 @end

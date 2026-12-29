@@ -60,8 +60,20 @@ NSString * const BCLPlayerErrorNotification = @"BCLPlayerErrorNotification";
         [self configureRemoteCommands];
         [self observeTime];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(handleItemFinished:) name:AVPlayerItemDidPlayToEndTimeNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(handleItemStalled:) name:AVPlayerItemPlaybackStalledNotification object:nil];
     }
     return self;
+}
+
+- (void)handleItemStalled:(NSNotification *)note {
+    if (note.object != self.player.currentItem) return;
+    if (self.isPlaying) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (self.isPlaying) {
+                [self.player play];
+            }
+        });
+    }
 }
 
 - (NSArray<BCLTrack *> *)queue { return [self.queueMut copy]; }
