@@ -421,20 +421,6 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
     }
 
     BCLTrackCell *cell = [tableView dequeueReusableCellWithIdentifier:@"TrackCell" forIndexPath:indexPath];
-    if (self.filter == BCLMyMusicFilterAlbums) {
-        if (indexPath.row < (NSInteger)self.syncedAlbums.count) {
-            BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithCollection:self.syncedAlbums[indexPath.row]];
-            [self.navigationController pushViewController:vc animated:YES];
-        } else {
-            NSString *albName = self.localAlbumNames[indexPath.row - self.syncedAlbums.count];
-            NSArray<BCLTrack *> *tracks = self.tracksByAlbum[albName] ?: @[];
-            BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithTitle:albName
-                                                                                        subtitle:tracks.firstObject.artist
-                                                                                          tracks:tracks];
-            [self.navigationController pushViewController:vc animated:YES];
-        }
-        return;
-    }
     NSArray<BCLTrack *> *list = (self.filter == BCLMyMusicFilterSongs) ? [self libraryTracks] : [BCLStore sharedStore].recentlyPlayed;
     BCLTrack *t = list[indexPath.row];
     BOOL active = [[BCLAudioPlayer sharedPlayer].currentTrack.trackId isEqualToString:t.trackId];
