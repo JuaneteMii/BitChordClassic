@@ -280,15 +280,20 @@
         else break;
     }
     if (found != self.activeIndex && found >= 0) {
-        NSInteger old = self.activeIndex;
         self.activeIndex = found;
-        NSMutableArray *paths = [NSMutableArray array];
-        if (old >= 0 && old < (NSInteger)self.lines.count) [paths addObject:[NSIndexPath indexPathForRow:old inSection:0]];
-        [paths addObject:[NSIndexPath indexPathForRow:found inSection:0]];
-        [self.tableView reloadRowsAtIndexPaths:paths withRowAnimation:UITableViewRowAnimationFade];
         [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:found inSection:0]
                               atScrollPosition:UITableViewScrollPositionMiddle
                                       animated:YES];
+        [UIView animateWithDuration:0.32 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+            for (UITableViewCell *cell in self.tableView.visibleCells) {
+                NSIndexPath *ip = [self.tableView indexPathForCell:cell];
+                if (!ip) continue;
+                BOOL active = (ip.row == found);
+                cell.textLabel.alpha = active ? 1.0 : 0.36;
+                cell.textLabel.transform = active ? CGAffineTransformMakeScale(1.06, 1.06) : CGAffineTransformIdentity;
+                cell.textLabel.font = active ? [UIFont boldSystemFontOfSize:21] : [UIFont systemFontOfSize:18];
+            }
+        } completion:nil];
     }
 }
 
@@ -319,10 +324,10 @@
     BCLLyricLine *l = self.lines[indexPath.row];
     BOOL active = (self.isSynced && indexPath.row == self.activeIndex);
     cell.textLabel.text = l.text;
-    cell.textLabel.font = active ? [UIFont boldSystemFontOfSize:22] : [UIFont systemFontOfSize:18];
-    cell.textLabel.textColor = (active || !self.isSynced)
-        ? [BCLTheme textPrimary]
-        : [[BCLTheme textPrimary] colorWithAlphaComponent:0.42];
+    cell.textLabel.font = active ? [UIFont boldSystemFontOfSize:21] : [UIFont systemFontOfSize:18];
+    cell.textLabel.textColor = [BCLTheme textPrimary];
+    cell.textLabel.alpha = (active || !self.isSynced) ? 1.0 : 0.36;
+    cell.textLabel.transform = active ? CGAffineTransformMakeScale(1.06, 1.06) : CGAffineTransformIdentity;
     return cell;
 }
 

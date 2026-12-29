@@ -10,8 +10,9 @@
 
 typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
     BCLMyMusicFilterArtists = 0,
-    BCLMyMusicFilterSongs = 1,
-    BCLMyMusicFilterHistory = 2
+    BCLMyMusicFilterAlbums = 1,
+    BCLMyMusicFilterSongs = 2,
+    BCLMyMusicFilterHistory = 3
 };
 
 @interface BCLLibraryViewController () <UITableViewDataSource, UITableViewDelegate>
@@ -21,8 +22,11 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
 @property (nonatomic, strong) UIRefreshControl *refreshControl;
 @property (nonatomic, strong) NSArray<BCLTrack *> *syncedSongs;
 @property (nonatomic, strong) NSArray<BCLCollection *> *syncedPlaylists;
+@property (nonatomic, strong) NSArray<BCLCollection *> *syncedAlbums;
 @property (nonatomic, strong) NSArray<NSString *> *artistNames;
 @property (nonatomic, strong) NSDictionary<NSString *, NSArray<BCLTrack *> *> *tracksByArtist;
+@property (nonatomic, strong) NSArray<NSString *> *localAlbumNames;
+@property (nonatomic, strong) NSDictionary<NSString *, NSArray<BCLTrack *> *> *tracksByAlbum;
 @end
 
 @implementation BCLLibraryViewController
@@ -34,8 +38,11 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
         _filter = BCLMyMusicFilterArtists;
         _syncedSongs = @[];
         _syncedPlaylists = @[];
+        _syncedAlbums = @[];
         _artistNames = @[];
         _tracksByArtist = @{};
+        _localAlbumNames = @[];
+        _tracksByAlbum = @{};
     }
     return self;
 }
@@ -87,6 +94,10 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
             [weakSelf.refreshControl endRefreshing];
             [weakSelf reload];
         }];
+        [[BCLInnerTubeClient sharedClient] fetchLibraryAlbums:^(NSArray<BCLCollection *> *albums) {
+            weakSelf.syncedAlbums = albums ?: @[];
+            [weakSelf reload];
+        }];
     }
 }
 
@@ -122,14 +133,24 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
 
 - (void)rebuildArtistIndex {
     NSMutableDictionary<NSString *, NSMutableArray<BCLTrack *> *> *map = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSMutableArray<BCLTrack *> *> *albumMap = [NSMutableDictionary dictionary];
     for (BCLTrack *t in [self libraryTracks]) {
         NSString *artist = t.artist.length > 0 ? t.artist : @"Unknown Artist";
         NSMutableArray *arr = map[artist];
         if (!arr) { arr = [NSMutableArray array]; map[artist] = arr; }
         [arr addObject:t];
+
+        NSString *alb = (t.album.length > 0) ? t.album : t.title;
+        if (alb.length > 0) {
+            NSMutableArray *aArr = albumMap[alb];
+            if (!aArr) { aArr = [NSMutableArray array]; albumMap[alb] = aArr; }
+            [aArr addObject:t];
+        }
     }
     self.tracksByArtist = map;
     self.artistNames = [map.allKeys sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+    self.tracksByAlbum = albumMap;
+    self.localAlbumNames = [albumMap.allKeys sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
 }
 
 - (void)reload {
@@ -259,6 +280,7 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
     } else {
         NSString *label = nil;
         if (self.filter == BCLMyMusicFilterArtists) label = [BCLL10n t:@"Artists ⌄" es:@"Artistas ⌄"];
+        else if (self.filter == BCLMyMusicFilterAlbums) label = [BCLL10n t:@"Albums ⌄" es:@"Álbumes ⌄"];
         else if (self.filter == BCLMyMusicFilterSongs) label = [BCLL10n t:@"Songs ⌄" es:@"Canciones ⌄"];
         else label = [BCLL10n t:@"History ⌄" es:@"Historial ⌄"];
         [catBtn setTitle:label forState:UIControlStateNormal];
@@ -289,6 +311,9 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
     [sheet addAction:[UIAlertAction actionWithTitle:[BCLL10n t:@"Artists" es:@"Artistas"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         self.filter = BCLMyMusicFilterArtists; [self reload];
     }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:[BCLL10n t:@"Albums" es:@"Álbumes"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        self.filter = BCLMyMusicFilterAlbums; [self reload];
+    }]];
     [sheet addAction:[UIAlertAction actionWithTitle:[BCLL10n t:@"Songs" es:@"Canciones"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         self.filter = BCLMyMusicFilterSongs; [self reload];
     }]];
@@ -302,6 +327,7 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (self.playlistsMode) return 2 + (NSInteger)self.syncedPlaylists.count;
     if (self.filter == BCLMyMusicFilterArtists) return (NSInteger)self.artistNames.count;
+    if (self.filter == BCLMyMusicFilterAlbums) return (NSInteger)(self.syncedAlbums.count + self.localAlbumNames.count);
     if (self.filter == BCLMyMusicFilterSongs) return (NSInteger)[self libraryTracks].count;
     return (NSInteger)[BCLStore sharedStore].recentlyPlayed.count;
 }
@@ -362,7 +388,53 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
         return cell;
     }
 
+    if (self.filter == BCLMyMusicFilterAlbums) {
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AlbumRow"];
+        if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"AlbumRow"];
+        cell.backgroundColor = [UIColor clearColor];
+        cell.textLabel.font = [UIFont systemFontOfSize:17];
+        cell.textLabel.textColor = [BCLTheme textPrimary];
+        cell.detailTextLabel.textColor = [BCLTheme textSecondary];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.imageView.image = [BCLTheme artworkPlaceholder];
+        if (indexPath.row < (NSInteger)self.syncedAlbums.count) {
+            BCLCollection *alb = self.syncedAlbums[indexPath.row];
+            cell.textLabel.text = alb.title;
+            cell.detailTextLabel.text = alb.subtitle.length > 0 ? alb.subtitle : [BCLL10n t:@"Album" es:@"Álbum"];
+            if (alb.artworkURL) {
+                [[BCLImageLoader sharedLoader] loadURL:alb.artworkURL completion:^(UIImage *img) {
+                    if (img) { cell.imageView.image = img; [cell setNeedsLayout]; }
+                }];
+            }
+        } else {
+            NSString *albName = self.localAlbumNames[indexPath.row - self.syncedAlbums.count];
+            NSArray<BCLTrack *> *tracks = self.tracksByAlbum[albName] ?: @[];
+            cell.textLabel.text = albName;
+            cell.detailTextLabel.text = tracks.firstObject.artist ?: @"";
+            if (tracks.firstObject.artworkURL) {
+                [[BCLImageLoader sharedLoader] loadURL:tracks.firstObject.artworkURL completion:^(UIImage *img) {
+                    if (img) { cell.imageView.image = img; [cell setNeedsLayout]; }
+                }];
+            }
+        }
+        return cell;
+    }
+
     BCLTrackCell *cell = [tableView dequeueReusableCellWithIdentifier:@"TrackCell" forIndexPath:indexPath];
+    if (self.filter == BCLMyMusicFilterAlbums) {
+        if (indexPath.row < (NSInteger)self.syncedAlbums.count) {
+            BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithCollection:self.syncedAlbums[indexPath.row]];
+            [self.navigationController pushViewController:vc animated:YES];
+        } else {
+            NSString *albName = self.localAlbumNames[indexPath.row - self.syncedAlbums.count];
+            NSArray<BCLTrack *> *tracks = self.tracksByAlbum[albName] ?: @[];
+            BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithTitle:albName
+                                                                                        subtitle:tracks.firstObject.artist
+                                                                                          tracks:tracks];
+            [self.navigationController pushViewController:vc animated:YES];
+        }
+        return;
+    }
     NSArray<BCLTrack *> *list = (self.filter == BCLMyMusicFilterSongs) ? [self libraryTracks] : [BCLStore sharedStore].recentlyPlayed;
     BCLTrack *t = list[indexPath.row];
     BOOL active = [[BCLAudioPlayer sharedPlayer].currentTrack.trackId isEqualToString:t.trackId];
@@ -399,6 +471,20 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
                                                                                     subtitle:[NSString stringWithFormat:@"%ld %@", (long)tracks.count, [BCLL10n t:@"songs" es:@"canciones"]]
                                                                                       tracks:tracks];
         [self.navigationController pushViewController:vc animated:YES];
+        return;
+    }
+    if (self.filter == BCLMyMusicFilterAlbums) {
+        if (indexPath.row < (NSInteger)self.syncedAlbums.count) {
+            BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithCollection:self.syncedAlbums[indexPath.row]];
+            [self.navigationController pushViewController:vc animated:YES];
+        } else {
+            NSString *albName = self.localAlbumNames[indexPath.row - self.syncedAlbums.count];
+            NSArray<BCLTrack *> *tracks = self.tracksByAlbum[albName] ?: @[];
+            BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithTitle:albName
+                                                                                        subtitle:tracks.firstObject.artist
+                                                                                          tracks:tracks];
+            [self.navigationController pushViewController:vc animated:YES];
+        }
         return;
     }
     NSArray<BCLTrack *> *list = (self.filter == BCLMyMusicFilterSongs) ? [self libraryTracks] : [BCLStore sharedStore].recentlyPlayed;

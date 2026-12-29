@@ -174,6 +174,25 @@
     }] resume];
 }
 
+- (void)fetchLibraryAlbums:(void (^)(NSArray<BCLCollection *> *))completion {
+    if ([BCLStore sharedStore].youtubeCookie.length == 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(@[]); });
+        return;
+    }
+    NSMutableURLRequest *req = [self webRemixRequest:@"browse" body:@{@"browseId": @"FEmusic_liked_albums"} authenticated:YES];
+    [[self.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSMutableArray<BCLTrack *> *unused = [NSMutableArray array];
+        NSMutableArray<BCLCollection *> *cols = [NSMutableArray array];
+        if (data.length > 0) {
+            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([json isKindOfClass:[NSDictionary class]]) {
+                [self collectItemsFromNode:json tracks:unused collections:cols];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(cols); });
+    }] resume];
+}
+
 - (void)fetchLibrarySongs:(void (^)(NSArray<BCLTrack *> *))completion {
     if ([BCLStore sharedStore].youtubeCookie.length == 0) {
         dispatch_async(dispatch_get_main_queue(), ^{ completion(@[]); });
@@ -319,6 +338,29 @@
     }
 }
 
+- (NSMutableURLRequest *)androidMusicBrowseRequest:(NSString *)browseId {
+    NSURL *url = [NSURL URLWithString:@"https://music.youtube.com/youtubei/v1/browse?prettyPrint=false"];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    req.HTTPMethod = @"POST";
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    [req setValue:@"com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14) gzip" forHTTPHeaderField:@"User-Agent"];
+    NSDictionary *body = @{
+        @"browseId": browseId ?: @"",
+        @"context": @{
+            @"client": @{
+                @"clientName": @"ANDROID_MUSIC",
+                @"clientVersion": @"7.27.52",
+                @"osName": @"Android",
+                @"osVersion": @"14",
+                @"hl": [BCLL10n isSpanish] ? @"es" : @"en",
+                @"gl": [BCLL10n isSpanish] ? @"ES" : @"US"
+            }
+        }
+    };
+    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+    return req;
+}
+
 - (void)fetchLyricsForVideoId:(NSString *)videoId completion:(void (^)(NSArray<BCLLyricLine *> *, BOOL))completion {
     if (videoId.length == 0) {
         dispatch_async(dispatch_get_main_queue(), ^{ completion(@[], NO); });
@@ -336,15 +378,32 @@
             dispatch_async(dispatch_get_main_queue(), ^{ completion(@[], NO); });
             return;
         }
-        NSMutableURLRequest *browseReq = [weakSelf webRemixRequest:@"browse" body:@{@"browseId": lyricsId} authenticated:NO];
-        [[weakSelf.session dataTaskWithRequest:browseReq completionHandler:^(NSData *bData, NSURLResponse *bResp, NSError *bErr) {
+        // Try ANDROID_MUSIC first — returns millisecond-synced timedLyricsData!
+        NSMutableURLRequest *amReq = [weakSelf androidMusicBrowseRequest:lyricsId];
+        [[weakSelf.session dataTaskWithRequest:amReq completionHandler:^(NSData *amData, NSURLResponse *amResp, NSError *amErr) {
             NSMutableArray<BCLLyricLine *> *lines = [NSMutableArray array];
             BOOL synced = NO;
-            if (bData.length > 0) {
-                id bJson = [NSJSONSerialization JSONObjectWithData:bData options:0 error:nil];
-                [weakSelf extractYTLyricsFromNode:bJson outLines:lines isSynced:&synced];
+            if (amData.length > 0) {
+                id amJson = [NSJSONSerialization JSONObjectWithData:amData options:0 error:nil];
+                [weakSelf extractYTLyricsFromNode:amJson outLines:lines isSynced:&synced];
             }
-            dispatch_async(dispatch_get_main_queue(), ^{ completion(lines, synced); });
+            if (lines.count > 0 && synced) {
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(lines, YES); });
+                return;
+            }
+            // Fallback to WEB_REMIX browse if ANDROID_MUSIC didn't return synced lines
+            NSMutableURLRequest *browseReq = [weakSelf webRemixRequest:@"browse" body:@{@"browseId": lyricsId} authenticated:NO];
+            [[weakSelf.session dataTaskWithRequest:browseReq completionHandler:^(NSData *bData, NSURLResponse *bResp, NSError *bErr) {
+                NSMutableArray<BCLLyricLine *> *fallbackLines = [NSMutableArray array];
+                BOOL fbSynced = NO;
+                if (bData.length > 0) {
+                    id bJson = [NSJSONSerialization JSONObjectWithData:bData options:0 error:nil];
+                    [weakSelf extractYTLyricsFromNode:bJson outLines:fallbackLines isSynced:&fbSynced];
+                }
+                NSArray *finalLines = (lines.count > 0) ? lines : fallbackLines;
+                BOOL finalSynced = (lines.count > 0) ? synced : fbSynced;
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(finalLines, finalSynced); });
+            }] resume];
         }] resume];
     }] resume];
 }
