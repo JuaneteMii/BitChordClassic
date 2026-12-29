@@ -1,4 +1,5 @@
 #import "BCLLyricsService.h"
+#import "BCLInnerTubeClient.h"
 
 @interface BCLLyricsService () <NSURLSessionDelegate>
 @property (nonatomic, strong) NSURLSession *session;
@@ -100,6 +101,19 @@ didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
 }
 
 - (void)fetchLyricsForTrack:(BCLTrack *)track completion:(void (^)(NSArray<BCLLyricLine *> *, BOOL))completion {
+    __weak typeof(self) weakSelf = self;
+    // 1. Try YouTube Music's own native lyrics endpoint first (100% compatible with iOS 8.4.1 TLS!)
+    [[BCLInnerTubeClient sharedClient] fetchLyricsForVideoId:track.trackId completion:^(NSArray<BCLLyricLine *> *ytLines, BOOL ytSynced) {
+        if (ytLines.count > 0) {
+            completion(ytLines, ytSynced);
+            return;
+        }
+        // 2. Fallback to LRCLIB (works on iOS 10–11+)
+        [weakSelf fetchFromLRCLIBForTrack:track completion:completion];
+    }];
+}
+
+- (void)fetchFromLRCLIBForTrack:(BCLTrack *)track completion:(void (^)(NSArray<BCLLyricLine *> *, BOOL))completion {
     NSString *title = [self cleanTitle:track.title ?: @""];
     NSString *artist = [self cleanArtist:track.artist ?: @""];
 

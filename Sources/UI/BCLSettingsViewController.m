@@ -46,17 +46,18 @@
 
 - (void)captureCookiesIfPresent:(BOOL)silentIfMissing {
     NSArray<NSHTTPCookie *> *cookies = [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookies];
-    NSMutableArray<NSString *> *pairs = [NSMutableArray array];
-    BOOL hasSapisid = NO;
+    NSMutableDictionary<NSString *, NSString *> *ytMap = [NSMutableDictionary dictionary];
     for (NSHTTPCookie *c in cookies) {
-        if ([c.domain containsString:@"youtube.com"] || [c.domain containsString:@"google.com"]) {
-            [pairs addObject:[NSString stringWithFormat:@"%@=%@", c.name, c.value]];
-            if ([c.name isEqualToString:@"SAPISID"] || [c.name isEqualToString:@"__Secure-3PAPISID"]) {
-                hasSapisid = YES;
-            }
+        if ([c.domain containsString:@"youtube.com"]) {
+            ytMap[c.name] = c.value;
         }
     }
-    if (hasSapisid && pairs.count > 0) {
+    BOOL hasSapisid = (ytMap[@"SAPISID"].length > 0 || ytMap[@"__Secure-3PAPISID"].length > 0 || ytMap[@"__Secure-1PAPISID"].length > 0);
+    if (hasSapisid && ytMap.count > 0) {
+        NSMutableArray<NSString *> *pairs = [NSMutableArray arrayWithCapacity:ytMap.count];
+        for (NSString *k in ytMap) {
+            [pairs addObject:[NSString stringWithFormat:@"%@=%@", k, ytMap[k]]];
+        }
         [BCLStore sharedStore].youtubeCookie = [pairs componentsJoinedByString:@"; "];
         [self dismissViewControllerAnimated:YES completion:^{
             if (self.onComplete) self.onComplete(YES);
@@ -197,7 +198,7 @@
     cell.detailTextLabel.textColor = [BCLTheme textSecondary];
     if (indexPath.row == 0) {
         cell.textLabel.text = @"BitChord Classic";
-        cell.detailTextLabel.text = @"v1.3.0 (iOS 8–11)";
+        cell.detailTextLabel.text = @"v1.4.0 (iOS 8–11)";
     } else {
         cell.textLabel.text = [BCLL10n t:@"System Version" es:@"Versión del sistema"];
         cell.detailTextLabel.text = [NSString stringWithFormat:@"iOS %@", [UIDevice currentDevice].systemVersion];

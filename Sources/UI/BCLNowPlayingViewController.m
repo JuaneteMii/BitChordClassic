@@ -176,6 +176,164 @@
 
 @end
 
+// Native iOS 8.4.1 frosted animated synced lyrics sheet
+@interface BCLLyricsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) BCLTrack *track;
+@property (nonatomic, strong) UIColor *tintColorBg;
+@property (nonatomic, strong) NSArray<BCLLyricLine *> *lines;
+@property (nonatomic, assign) BOOL isSynced;
+@property (nonatomic, assign) NSInteger activeIndex;
+@property (nonatomic, strong) UITableView *tableView;
+@property (nonatomic, strong) UIActivityIndicatorView *spinner;
+@property (nonatomic, strong) UILabel *emptyLabel;
+@end
+
+@implementation BCLLyricsViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.activeIndex = -1;
+    self.lines = @[];
+    self.view.backgroundColor = self.tintColorBg ?: [BCLTheme backgroundColor];
+
+    UIBlurEffect *blur = [UIBlurEffect effectWithStyle:[BCLTheme isDark] ? UIBlurEffectStyleDark : UIBlurEffectStyleExtraLight];
+    UIVisualEffectView *bg = [[UIVisualEffectView alloc] initWithEffect:blur];
+    bg.frame = self.view.bounds;
+    bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    bg.alpha = [BCLTheme isDark] ? 0.65 : 0.50;
+    [self.view addSubview:bg];
+
+    CGFloat w = [UIScreen mainScreen].bounds.size.width;
+    UIView *topBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 66)];
+    [self.view addSubview:topBar];
+
+    UILabel *tLbl = [[UILabel alloc] initWithFrame:CGRectMake(56, 22, w - 112, 20)];
+    tLbl.font = [UIFont boldSystemFontOfSize:15];
+    tLbl.textAlignment = NSTextAlignmentCenter;
+    tLbl.textColor = [BCLTheme textPrimary];
+    tLbl.text = self.track.title ?: @"";
+    [topBar addSubview:tLbl];
+
+    UILabel *aLbl = [[UILabel alloc] initWithFrame:CGRectMake(56, 42, w - 112, 16)];
+    aLbl.font = [UIFont systemFontOfSize:12];
+    aLbl.textAlignment = NSTextAlignmentCenter;
+    aLbl.textColor = [BCLTheme textSecondary];
+    aLbl.text = self.track.artist ?: @"";
+    [topBar addSubview:aLbl];
+
+    UIButton *okBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    okBtn.frame = CGRectMake(w - 58, 24, 48, 34);
+    okBtn.titleLabel.font = [UIFont boldSystemFontOfSize:17];
+    [okBtn setTitle:@"OK" forState:UIControlStateNormal];
+    [okBtn setTitleColor:[BCLTheme accentColor] forState:UIControlStateNormal];
+    [okBtn addTarget:self action:@selector(handleClose) forControlEvents:UIControlEventTouchUpInside];
+    [topBar addSubview:okBtn];
+
+    UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(0, 65.5, w, 0.5)];
+    sep.backgroundColor = [BCLTheme separatorColor];
+    [topBar addSubview:sep];
+
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectMake(0, 66, w, self.view.bounds.size.height - 66) style:UITableViewStylePlain];
+    self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.tableView.backgroundColor = [UIColor clearColor];
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    self.tableView.contentInset = UIEdgeInsetsMake(24, 0, 80, 0);
+    [self.view addSubview:self.tableView];
+
+    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:[BCLTheme isDark] ? UIActivityIndicatorViewStyleWhiteLarge : UIActivityIndicatorViewStyleGray];
+    self.spinner.center = self.view.center;
+    [self.spinner startAnimating];
+    [self.view addSubview:self.spinner];
+
+    self.emptyLabel = [[UILabel alloc] initWithFrame:CGRectMake(24, self.view.center.y - 24, w - 48, 48)];
+    self.emptyLabel.textAlignment = NSTextAlignmentCenter;
+    self.emptyLabel.numberOfLines = 2;
+    self.emptyLabel.font = [UIFont systemFontOfSize:16];
+    self.emptyLabel.textColor = [BCLTheme textSecondary];
+    self.emptyLabel.text = [BCLL10n t:@"No lyrics found for this song." es:@"No se encontraron letras para esta canción."];
+    self.emptyLabel.hidden = YES;
+    [self.view addSubview:self.emptyLabel];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateActiveLine) name:BCLPlayerTimeDidUpdateNotification object:nil];
+
+    __weak typeof(self) weakSelf = self;
+    [[BCLLyricsService sharedService] fetchLyricsForTrack:self.track completion:^(NSArray<BCLLyricLine *> *lines, BOOL isSynced) {
+        [weakSelf.spinner stopAnimating];
+        weakSelf.lines = lines ?: @[];
+        weakSelf.isSynced = isSynced;
+        weakSelf.emptyLabel.hidden = (weakSelf.lines.count > 0);
+        [weakSelf.tableView reloadData];
+        [weakSelf updateActiveLine];
+    }];
+}
+
+- (void)handleClose { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (void)updateActiveLine {
+    if (!self.isSynced || self.lines.count == 0) return;
+    NSTimeInterval now = [BCLAudioPlayer sharedPlayer].currentTime;
+    NSInteger found = -1;
+    for (NSInteger i = 0; i < (NSInteger)self.lines.count; i++) {
+        if (self.lines[i].time <= now + 0.25) found = i;
+        else break;
+    }
+    if (found != self.activeIndex && found >= 0) {
+        NSInteger old = self.activeIndex;
+        self.activeIndex = found;
+        NSMutableArray *paths = [NSMutableArray array];
+        if (old >= 0 && old < (NSInteger)self.lines.count) [paths addObject:[NSIndexPath indexPathForRow:old inSection:0]];
+        [paths addObject:[NSIndexPath indexPathForRow:found inSection:0]];
+        [self.tableView reloadRowsAtIndexPaths:paths withRowAnimation:UITableViewRowAnimationFade];
+        [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:found inSection:0]
+                              atScrollPosition:UITableViewScrollPositionMiddle
+                                      animated:YES];
+    }
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.lines.count;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSString *txt = self.lines[indexPath.row].text ?: @"";
+    BOOL active = (self.isSynced && indexPath.row == self.activeIndex);
+    UIFont *font = active ? [UIFont boldSystemFontOfSize:22] : [UIFont systemFontOfSize:18];
+    CGRect r = [txt boundingRectWithSize:CGSizeMake(tableView.bounds.size.width - 44, 400)
+                                 options:NSStringDrawingUsesLineFragmentOrigin
+                              attributes:@{NSFontAttributeName: font}
+                                 context:nil];
+    return MAX(36, ceil(r.size.height) + 18);
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"LyrCell"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LyrCell"];
+        cell.backgroundColor = [UIColor clearColor];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.textLabel.numberOfLines = 0;
+        cell.textLabel.textAlignment = NSTextAlignmentLeft;
+    }
+    BCLLyricLine *l = self.lines[indexPath.row];
+    BOOL active = (self.isSynced && indexPath.row == self.activeIndex);
+    cell.textLabel.text = l.text;
+    cell.textLabel.font = active ? [UIFont boldSystemFontOfSize:22] : [UIFont systemFontOfSize:18];
+    cell.textLabel.textColor = (active || !self.isSynced)
+        ? [BCLTheme textPrimary]
+        : [[BCLTheme textPrimary] colorWithAlphaComponent:0.42];
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.isSynced && indexPath.row < (NSInteger)self.lines.count) {
+        [[BCLAudioPlayer sharedPlayer] seekToSeconds:self.lines[indexPath.row].time];
+    }
+}
+
+@end
+
 @interface BCLNowPlayingViewController ()
 @property (nonatomic, strong) UIView *tintBackdrop;
 @property (nonatomic, strong) UIVisualEffectView *blurView;
@@ -194,8 +352,8 @@
 @property (nonatomic, strong) UIButton *queueButton;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) UIImageView *volMinIcon;
-@property (nonatomic, strong) UIImageView *volMaxIcon;
 @property (nonatomic, strong) MPVolumeView *volumeView;
+@property (nonatomic, strong) UIColor *coverTintColor;
 @property (nonatomic, strong) UIButton *lyricsButton;
 @property (nonatomic, strong) UIButton *shuffleButton;
 @property (nonatomic, strong) UIButton *repeatButton;
@@ -250,7 +408,7 @@
     self.blurView = [[UIVisualEffectView alloc] initWithEffect:blur];
     self.blurView.frame = self.view.bounds;
     self.blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.blurView.alpha = 0.72;
+    self.blurView.alpha = [BCLTheme isDark] ? 0.62 : 0.45;
     [self.view addSubview:self.blurView];
 
     self.artworkView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, w, artSide)];
@@ -343,22 +501,17 @@
     [self.queueButton addTarget:self action:@selector(handleQueue) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.queueButton];
 
-    // Volume slider flanked by authentic iOS 8.4.1 speaker icons + dark/tinted AirPlay icon!
+    // Authentic iOS 8.4.1 volume bar: small speaker ONLY on the left, AirPlay route button on the right!
     CGFloat volY = lowerTop + lowerH * 0.62;
-    self.volMinIcon = [[UIImageView alloc] initWithFrame:CGRectMake(18, volY + 6, 14, 14)];
+    self.volMinIcon = [[UIImageView alloc] initWithFrame:CGRectMake(20, volY + 6, 14, 14)];
     self.volMinIcon.contentMode = UIViewContentModeScaleAspectFit;
     self.volMinIcon.image = [[UIImage imageNamed:@"ios8_vol_min"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     [self.view addSubview:self.volMinIcon];
 
-    self.volumeView = [[MPVolumeView alloc] initWithFrame:CGRectMake(38, volY, w - 76, 28)];
-    self.volumeView.tintColor = [BCLTheme isDark] ? [UIColor whiteColor] : [UIColor colorWithWhite:0.2 alpha:1.0];
+    self.volumeView = [[MPVolumeView alloc] initWithFrame:CGRectMake(40, volY, w - 58, 28)];
+    self.volumeView.tintColor = [BCLTheme isDark] ? [UIColor whiteColor] : [UIColor colorWithWhite:0.15 alpha:1.0];
     [self.volumeView setRouteButtonImage:[BCLTheme icon:BCLIconAirPlay size:19] forState:UIControlStateNormal];
     [self.view addSubview:self.volumeView];
-
-    self.volMaxIcon = [[UIImageView alloc] initWithFrame:CGRectMake(w - 32, volY + 5, 16, 16)];
-    self.volMaxIcon.contentMode = UIViewContentModeScaleAspectFit;
-    self.volMaxIcon.image = [[UIImage imageNamed:@"ios8_vol_max"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    [self.view addSubview:self.volMaxIcon];
 
     CGFloat botY = h - 42;
     CGFloat seg = w / 4.0;
@@ -402,7 +555,6 @@
     self.lyricsButton.tintColor = self.controlsPrimary;
     self.moreButton.tintColor = self.controlsPrimary;
     self.volMinIcon.tintColor = self.controlsSecondary;
-    self.volMaxIcon.tintColor = self.controlsSecondary;
     self.volumeView.tintColor = self.controlsPrimary;
 }
 
@@ -410,15 +562,22 @@
     UIColor *bg = nil, *primary = nil, *secondary = nil;
     BOOL isDark = NO;
     [BCLTheme extractPaletteFromImage:image background:&bg primary:&primary secondary:&secondary isDark:&isDark];
+    // Blend toward a lighter, softly tinted pastel version of the cover color in Light Mode (Apple Music iOS 8.4 style!)
+    CGFloat hue = 0, sat = 0, bri = 0, alp = 1;
+    [bg getHue:&hue saturation:&sat brightness:&bri alpha:&alp];
+    UIColor *panelColor = [BCLTheme isDark]
+        ? [UIColor colorWithHue:hue saturation:MIN(sat, 0.55) brightness:MAX(0.16, MIN(0.32, bri)) alpha:1.0]
+        : [UIColor colorWithHue:hue saturation:MIN(sat * 0.65, 0.42) brightness:MAX(0.76, MIN(0.94, bri + 0.28)) alpha:1.0];
+    self.coverTintColor = panelColor;
     if ([BCLTheme isDark]) {
         self.controlsPrimary = [UIColor whiteColor];
-        self.controlsSecondary = [UIColor colorWithWhite:1.0 alpha:0.65];
+        self.controlsSecondary = [UIColor colorWithWhite:1.0 alpha:0.68];
     } else {
         self.controlsPrimary = [UIColor colorWithWhite:0.08 alpha:1.0];
         self.controlsSecondary = [UIColor colorWithWhite:0.28 alpha:1.0];
     }
-    [UIView animateWithDuration:0.25 animations:^{
-        self.tintBackdrop.backgroundColor = bg;
+    [UIView animateWithDuration:0.30 animations:^{
+        self.tintBackdrop.backgroundColor = panelColor;
         [self applyColors];
     }];
 }
@@ -509,16 +668,11 @@
 - (void)handleLyrics {
     BCLTrack *track = [BCLAudioPlayer sharedPlayer].currentTrack;
     if (!track) return;
-    [[BCLLyricsService sharedService] fetchLyricsForTrack:track completion:^(NSArray<BCLLyricLine *> *lines, BOOL isSynced) {
-        NSMutableString *text = [NSMutableString string];
-        for (BCLLyricLine *l in lines) {
-            [text appendFormat:@"%@\n", l.text];
-        }
-        NSString *body = text.length > 0 ? text : [BCLL10n t:@"No lyrics found for this song." es:@"No se encontraron letras para esta canción."];
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:track.title message:body preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
-    }];
+    BCLLyricsViewController *lyr = [[BCLLyricsViewController alloc] init];
+    lyr.track = track;
+    lyr.tintColorBg = self.coverTintColor ?: [BCLTheme backgroundColor];
+    lyr.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    [self presentViewController:lyr animated:YES completion:nil];
 }
 
 - (void)handleMore {

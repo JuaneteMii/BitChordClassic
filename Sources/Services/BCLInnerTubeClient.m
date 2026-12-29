@@ -23,6 +23,8 @@
     if (self) {
         NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration defaultSessionConfiguration];
         cfg.timeoutIntervalForRequest = 15;
+        cfg.HTTPShouldSetCookies = NO;
+        cfg.HTTPCookieAcceptPolicy = NSHTTPCookieAcceptPolicyNever;
         _session = [NSURLSession sessionWithConfiguration:cfg];
     }
     return self;
@@ -30,22 +32,7 @@
 
 #pragma mark - Auth Helper (SAPISIDHASH)
 
-- (nullable NSString *)sapisidHashFromCookie:(NSString *)cookie {
-    NSString *sapisid = nil;
-    for (NSString *part in [cookie componentsSeparatedByString:@";"]) {
-        NSString *trimmed = [part stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-        if ([trimmed hasPrefix:@"SAPISID="]) {
-            sapisid = [trimmed substringFromIndex:8];
-            break;
-        } else if ([trimmed hasPrefix:@"__Secure-3PAPISID="]) {
-            sapisid = [trimmed substringFromIndex:18];
-        }
-    }
-    if (sapisid.length == 0) return nil;
-
-    long ts = (long)[[NSDate date] timeIntervalSince1970];
-    NSString *origin = @"https://music.youtube.com";
-    NSString *input = [NSString stringWithFormat:@"%ld %@ %@", ts, sapisid, origin];
+- (NSString *)sha1Hex:(NSString *)input {
     NSData *data = [input dataUsingEncoding:NSUTF8StringEncoding];
     unsigned char digest[CC_SHA1_DIGEST_LENGTH];
     CC_SHA1(data.bytes, (CC_LONG)data.length, digest);
@@ -53,7 +40,41 @@
     for (int i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) {
         [hex appendFormat:@"%02x", digest[i]];
     }
-    return [NSString stringWithFormat:@"SAPISIDHASH %ld_%@", ts, hex];
+    return [hex copy];
+}
+
+- (NSDictionary<NSString *, NSString *> *)deduplicatedCookieMap:(NSString *)cookie {
+    NSMutableDictionary<NSString *, NSString *> *map = [NSMutableDictionary dictionary];
+    for (NSString *part in [cookie componentsSeparatedByString:@";"]) {
+        NSString *trimmed = [part stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        NSRange eq = [trimmed rangeOfString:@"="];
+        if (eq.location != NSNotFound && eq.location > 0) {
+            NSString *k = [trimmed substringToIndex:eq.location];
+            NSString *v = [trimmed substringFromIndex:eq.location + 1];
+            map[k] = v; // Keeps latest value (youtube.com overrides earlier google.com if duplicated)
+        }
+    }
+    return map;
+}
+
+- (nullable NSString *)sapisidHashFromCookieMap:(NSDictionary<NSString *, NSString *> *)map {
+    NSString *sapisid = map[@"SAPISID"];
+    NSString *sapisid1p = map[@"__Secure-1PAPISID"];
+    NSString *sapisid3p = map[@"__Secure-3PAPISID"];
+    NSString *base = sapisid.length > 0 ? sapisid : (sapisid3p.length > 0 ? sapisid3p : sapisid1p);
+    if (base.length == 0) return nil;
+
+    long ts = (long)[[NSDate date] timeIntervalSince1970];
+    NSString *origin = @"https://music.youtube.com";
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    [parts addObject:[NSString stringWithFormat:@"SAPISIDHASH %ld_%@", ts, [self sha1Hex:[NSString stringWithFormat:@"%ld %@ %@", ts, base, origin]]]];
+    if (sapisid1p.length > 0) {
+        [parts addObject:[NSString stringWithFormat:@"SAPISID1PHASH %ld_%@", ts, [self sha1Hex:[NSString stringWithFormat:@"%ld %@ %@", ts, sapisid1p, origin]]]];
+    }
+    if (sapisid3p.length > 0) {
+        [parts addObject:[NSString stringWithFormat:@"SAPISID3PHASH %ld_%@", ts, [self sha1Hex:[NSString stringWithFormat:@"%ld %@ %@", ts, sapisid3p, origin]]]];
+    }
+    return [parts componentsJoinedByString:@" "];
 }
 
 - (NSMutableURLRequest *)webRemixRequest:(NSString *)endpoint body:(NSDictionary *)extraBody authenticated:(BOOL)authenticated {
@@ -71,9 +92,12 @@
     if (authenticated) {
         NSString *cookie = [BCLStore sharedStore].youtubeCookie;
         if (cookie.length > 0) {
-            [req setValue:cookie forHTTPHeaderField:@"Cookie"];
+            NSDictionary<NSString *, NSString *> *map = [self deduplicatedCookieMap:cookie];
+            NSMutableArray<NSString *> *cleanPairs = [NSMutableArray arrayWithCapacity:map.count];
+            for (NSString *k in map) [cleanPairs addObject:[NSString stringWithFormat:@"%@=%@", k, map[k]]];
+            [req setValue:[cleanPairs componentsJoinedByString:@"; "] forHTTPHeaderField:@"Cookie"];
             [req setValue:@"0" forHTTPHeaderField:@"X-Goog-AuthUser"];
-            NSString *auth = [self sapisidHashFromCookie:cookie];
+            NSString *auth = [self sapisidHashFromCookieMap:map];
             if (auth) [req setValue:auth forHTTPHeaderField:@"Authorization"];
         }
     }
@@ -222,6 +246,106 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(tracks);
         });
+    }] resume];
+}
+
+#pragma mark - Native YouTube Music Lyrics (iOS 8 TLS compatible!)
+
+- (nullable NSString *)findLyricsBrowseIdInNode:(id)node {
+    if ([node isKindOfClass:[NSArray class]]) {
+        for (id child in node) {
+            NSString *found = [self findLyricsBrowseIdInNode:child];
+            if (found.length > 0) return found;
+        }
+    } else if ([node isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *d = (NSDictionary *)node;
+        NSString *bid = d[@"browseEndpoint"][@"browseId"];
+        if ([bid isKindOfClass:[NSString class]] && [bid hasPrefix:@"MPLYt"]) {
+            return bid;
+        }
+        for (id val in d.allValues) {
+            NSString *found = [self findLyricsBrowseIdInNode:val];
+            if (found.length > 0) return found;
+        }
+    }
+    return nil;
+}
+
+- (void)extractYTLyricsFromNode:(id)node outLines:(NSMutableArray<BCLLyricLine *> *)outLines isSynced:(BOOL *)syncedOut {
+    if ([node isKindOfClass:[NSArray class]]) {
+        for (id child in node) {
+            [self extractYTLyricsFromNode:child outLines:outLines isSynced:syncedOut];
+        }
+        return;
+    }
+    if (![node isKindOfClass:[NSDictionary class]]) return;
+    NSDictionary *d = (NSDictionary *)node;
+
+    // 1. Synced timed lyrics (timedLyricsData)
+    NSArray *timed = d[@"timedLyricsData"];
+    if ([timed isKindOfClass:[NSArray class]] && timed.count > 0) {
+        for (NSDictionary *item in timed) {
+            if (![item isKindOfClass:[NSDictionary class]]) continue;
+            NSString *txt = item[@"lyricLine"];
+            NSDictionary *cue = item[@"cueRange"];
+            if ([txt isKindOfClass:[NSString class]] && txt.length > 0) {
+                BCLLyricLine *line = [[BCLLyricLine alloc] init];
+                line.text = txt;
+                line.time = [cue[@"startTimeMilliseconds"] doubleValue] / 1000.0;
+                [outLines addObject:line];
+            }
+        }
+        if (outLines.count > 0 && syncedOut) *syncedOut = YES;
+        return;
+    }
+
+    // 2. Plain lyrics (musicDescriptionShelfRenderer)
+    NSDictionary *desc = d[@"musicDescriptionShelfRenderer"];
+    if ([desc isKindOfClass:[NSDictionary class]] && outLines.count == 0) {
+        NSString *full = [self joinedRuns:desc[@"description"][@"runs"]];
+        if (full.length > 0) {
+            for (NSString *raw in [full componentsSeparatedByString:@"\n"]) {
+                BCLLyricLine *line = [[BCLLyricLine alloc] init];
+                line.text = raw;
+                line.time = 0;
+                [outLines addObject:line];
+            }
+            return;
+        }
+    }
+
+    for (id val in d.allValues) {
+        [self extractYTLyricsFromNode:val outLines:outLines isSynced:syncedOut];
+    }
+}
+
+- (void)fetchLyricsForVideoId:(NSString *)videoId completion:(void (^)(NSArray<BCLLyricLine *> *, BOOL))completion {
+    if (videoId.length == 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(@[], NO); });
+        return;
+    }
+    NSMutableURLRequest *nextReq = [self webRemixRequest:@"next" body:@{@"videoId": videoId, @"enablePersistentPlaylistPanel": @YES, @"isAudioOnly": @YES} authenticated:NO];
+    __weak typeof(self) weakSelf = self;
+    [[self.session dataTaskWithRequest:nextReq completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSString *lyricsId = nil;
+        if (data.length > 0) {
+            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            lyricsId = [weakSelf findLyricsBrowseIdInNode:json];
+        }
+        if (lyricsId.length == 0) {
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(@[], NO); });
+            return;
+        }
+        NSMutableURLRequest *browseReq = [weakSelf webRemixRequest:@"browse" body:@{@"browseId": lyricsId} authenticated:NO];
+        [[weakSelf.session dataTaskWithRequest:browseReq completionHandler:^(NSData *bData, NSURLResponse *bResp, NSError *bErr) {
+            NSMutableArray<BCLLyricLine *> *lines = [NSMutableArray array];
+            BOOL synced = NO;
+            if (bData.length > 0) {
+                id bJson = [NSJSONSerialization JSONObjectWithData:bData options:0 error:nil];
+                [weakSelf extractYTLyricsFromNode:bJson outLines:lines isSynced:&synced];
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(lines, synced); });
+        }] resume];
     }] resume];
 }
 

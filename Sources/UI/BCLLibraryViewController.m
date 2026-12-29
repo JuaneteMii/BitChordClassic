@@ -375,10 +375,16 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
     if (self.playlistsMode) {
         if (indexPath.row == 0) {
             NSArray<BCLTrack *> *list = [self libraryTracks];
-            if (list.count > 0) [[BCLAudioPlayer sharedPlayer] playTrack:list.firstObject queue:list startIndex:0];
+            BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithTitle:[BCLL10n t:@"Liked Music" es:@"Mis preferidas"]
+                                                                                        subtitle:[NSString stringWithFormat:@"%ld %@", (long)list.count, [BCLL10n t:@"songs" es:@"canciones"]]
+                                                                                          tracks:list];
+            [self.navigationController pushViewController:vc animated:YES];
         } else if (indexPath.row == 1) {
             NSArray<BCLTrack *> *list = [BCLStore sharedStore].recentlyPlayed;
-            if (list.count > 0) [[BCLAudioPlayer sharedPlayer] playTrack:list.firstObject queue:list startIndex:0];
+            BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithTitle:[BCLL10n t:@"Recently Played" es:@"Reproducido recientemente"]
+                                                                                        subtitle:[NSString stringWithFormat:@"%ld %@", (long)list.count, [BCLL10n t:@"songs" es:@"canciones"]]
+                                                                                          tracks:list];
+            [self.navigationController pushViewController:vc animated:YES];
         } else {
             BCLCollection *pl = self.syncedPlaylists[indexPath.row - 2];
             BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithCollection:pl];
@@ -389,7 +395,10 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
     if (self.filter == BCLMyMusicFilterArtists) {
         NSString *artist = self.artistNames[indexPath.row];
         NSArray<BCLTrack *> *tracks = self.tracksByArtist[artist] ?: @[];
-        if (tracks.count > 0) [[BCLAudioPlayer sharedPlayer] playTrack:tracks.firstObject queue:tracks startIndex:0];
+        BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithTitle:artist
+                                                                                    subtitle:[NSString stringWithFormat:@"%ld %@", (long)tracks.count, [BCLL10n t:@"songs" es:@"canciones"]]
+                                                                                      tracks:tracks];
+        [self.navigationController pushViewController:vc animated:YES];
         return;
     }
     NSArray<BCLTrack *> *list = (self.filter == BCLMyMusicFilterSongs) ? [self libraryTracks] : [BCLStore sharedStore].recentlyPlayed;

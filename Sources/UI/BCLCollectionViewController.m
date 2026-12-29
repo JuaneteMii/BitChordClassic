@@ -35,6 +35,20 @@
     return self;
 }
 
+- (instancetype)initWithTitle:(NSString *)title subtitle:(nullable NSString *)subtitle tracks:(NSArray<BCLTrack *> *)tracks {
+    BCLCollection *col = [[BCLCollection alloc] init];
+    col.browseId = @"";
+    col.title = title ?: @"";
+    col.subtitle = subtitle ?: @"";
+    col.artworkURLString = tracks.firstObject.artworkURLString;
+    col.kind = @"playlist";
+    self = [self initWithCollection:col];
+    if (self) {
+        _tracks = tracks ?: @[];
+    }
+    return self;
+}
+
 - (UIStatusBarStyle)preferredStatusBarStyle {
     return self.pageIsDark ? UIStatusBarStyleLightContent : UIStatusBarStyleDefault;
 }
@@ -62,14 +76,16 @@
     [self buildHeader];
     [self loadArtworkFromURLString:self.collection.artworkURLString];
 
-    __weak typeof(self) weakSelf = self;
-    [[BCLInnerTubeClient sharedClient] fetchCollection:self.collection.browseId completion:^(NSString *title, NSString *subtitle, NSString *artwork, NSArray<BCLTrack *> *tracks) {
-        if (title.length > 0) weakSelf.headerTitle.text = title;
-        if (subtitle.length > 0) weakSelf.headerSubtitle.text = subtitle;
-        if (artwork.length > 0) [weakSelf loadArtworkFromURLString:artwork];
-        weakSelf.tracks = tracks ?: @[];
-        [weakSelf.tableView reloadData];
-    }];
+    if (self.collection.browseId.length > 0) {
+        __weak typeof(self) weakSelf = self;
+        [[BCLInnerTubeClient sharedClient] fetchCollection:self.collection.browseId completion:^(NSString *title, NSString *subtitle, NSString *artwork, NSArray<BCLTrack *> *tracks) {
+            if (title.length > 0) weakSelf.headerTitle.text = title;
+            if (subtitle.length > 0) weakSelf.headerSubtitle.text = subtitle;
+            if (artwork.length > 0) [weakSelf loadArtworkFromURLString:artwork];
+            weakSelf.tracks = tracks ?: @[];
+            [weakSelf.tableView reloadData];
+        }];
+    }
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
