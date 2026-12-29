@@ -71,7 +71,7 @@ NSString * const BCLPlayerErrorNotification = @"BCLPlayerErrorNotification";
     if (index == self.currentIndex) return;
     [self.queueMut removeObjectAtIndex:index];
     if (index < self.currentIndex) self.currentIndex--;
-    [[BCLStore sharedStore] saveLastQueue:self.queueMut index:self.currentIndex];
+    [[BCLStore sharedStore] saveLastQueue:self.queueMut currentIndex:self.currentIndex];
     [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerStateDidChangeNotification object:nil];
 }
 
@@ -88,7 +88,7 @@ NSString * const BCLPlayerErrorNotification = @"BCLPlayerErrorNotification";
     } else if (fromIndex > self.currentIndex && toIndex <= self.currentIndex) {
         self.currentIndex++;
     }
-    [[BCLStore sharedStore] saveLastQueue:self.queueMut index:self.currentIndex];
+    [[BCLStore sharedStore] saveLastQueue:self.queueMut currentIndex:self.currentIndex];
     [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerStateDidChangeNotification object:nil];
 }
 
@@ -96,7 +96,7 @@ NSString * const BCLPlayerErrorNotification = @"BCLPlayerErrorNotification";
     if (self.currentIndex >= 0 && self.currentIndex + 1 < (NSInteger)self.queueMut.count) {
         NSRange range = NSMakeRange(self.currentIndex + 1, self.queueMut.count - (self.currentIndex + 1));
         [self.queueMut removeObjectsInRange:range];
-        [[BCLStore sharedStore] saveLastQueue:self.queueMut index:self.currentIndex];
+        [[BCLStore sharedStore] saveLastQueue:self.queueMut currentIndex:self.currentIndex];
         [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerStateDidChangeNotification object:nil];
     }
 }
