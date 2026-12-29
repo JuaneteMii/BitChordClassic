@@ -45,6 +45,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL isExternal;
 @property (nonatomic, assign) NSTimeInterval durationSeconds;
 @property (nonatomic, assign) long long contentLength;
+@property (nonatomic, assign) long long initRangeStart;
+@property (nonatomic, assign) long long initRangeEnd;
+@property (nonatomic, assign) long long indexRangeStart;
+@property (nonatomic, assign) long long indexRangeEnd;
+@property (nonatomic, assign) NSInteger audioSampleRate;
+@property (nonatomic, assign) NSInteger audioChannels;
 @property (nonatomic, copy) NSDictionary<NSString *, NSString *> *headers;
 @end
 

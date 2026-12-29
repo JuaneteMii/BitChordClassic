@@ -519,6 +519,18 @@
     rs.isExternal = NO;
     rs.qualityLabel = [NSString stringWithFormat:@"AAC %ld kbps", (long)MAX(64, bestBitrate / 1000)];
     rs.contentLength = [best[@"contentLength"] longLongValue];
+    NSDictionary *initRange = best[@"initRange"];
+    if ([initRange isKindOfClass:[NSDictionary class]]) {
+        rs.initRangeStart = [initRange[@"start"] longLongValue];
+        rs.initRangeEnd = [initRange[@"end"] longLongValue];
+    }
+    NSDictionary *indexRange = best[@"indexRange"];
+    if ([indexRange isKindOfClass:[NSDictionary class]]) {
+        rs.indexRangeStart = [indexRange[@"start"] longLongValue];
+        rs.indexRangeEnd = [indexRange[@"end"] longLongValue];
+    }
+    rs.audioSampleRate = [best[@"audioSampleRate"] integerValue];
+    rs.audioChannels = [best[@"audioChannels"] integerValue];
     double ms = [best[@"approxDurationMs"] doubleValue];
     if (ms > 0) {
         rs.durationSeconds = ms / 1000.0;
