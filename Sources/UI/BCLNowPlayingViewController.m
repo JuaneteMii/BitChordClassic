@@ -7,9 +7,149 @@
 #import "BCLLyricsService.h"
 #import <MediaPlayer/MediaPlayer.h>
 
+// Custom spring transition: MiniPlayer rises to Full Player while TabBar slides down (and vice versa!)
+@interface BCLNowPlayingAnimator : NSObject <UIViewControllerAnimatedTransitioning>
+@property (nonatomic, assign) BOOL presenting;
+@property (nonatomic, assign) CGRect miniRect;
+@property (nonatomic, weak, nullable) UIView *tabBarView;
+@property (nonatomic, weak, nullable) UIView *miniPlayerView;
+@end
+
+@implementation BCLNowPlayingAnimator
+
+- (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)ctx {
+    return self.presenting ? 0.48 : 0.42;
+}
+
+- (void)animateTransition:(id<UIViewControllerContextTransitioning>)ctx {
+    UIView *container = [ctx containerView];
+    UIViewController *fromVC = [ctx viewControllerForKey:UITransitionContextFromViewControllerKey];
+    UIViewController *toVC = [ctx viewControllerForKey:UITransitionContextToViewControllerKey];
+    CGRect fullBounds = container.bounds;
+    CGFloat miniY = (self.miniRect.size.height > 0) ? self.miniRect.origin.y : (fullBounds.size.height - 105);
+
+    if (self.presenting) {
+        UIView *dim = [[UIView alloc] initWithFrame:fullBounds];
+        dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+        dim.alpha = 0;
+        dim.tag = 9901;
+        [container addSubview:dim];
+
+        toVC.view.frame = CGRectMake(0, miniY, fullBounds.size.width, fullBounds.size.height);
+        toVC.view.layer.cornerRadius = 10;
+        toVC.view.clipsToBounds = YES;
+        [container addSubview:toVC.view];
+
+        [UIView animateWithDuration:[self transitionDuration:ctx]
+                              delay:0
+             usingSpringWithDamping:0.86
+              initialSpringVelocity:0.6
+                            options:UIViewAnimationOptionCurveEaseOut
+                         animations:^{
+            dim.alpha = 1.0;
+            fromVC.view.transform = CGAffineTransformMakeScale(0.95, 0.95);
+            self.tabBarView.transform = CGAffineTransformMakeTranslation(0, 120);
+            self.miniPlayerView.transform = CGAffineTransformMakeTranslation(0, 120);
+            self.miniPlayerView.alpha = 0.0;
+            toVC.view.frame = fullBounds;
+            toVC.view.layer.cornerRadius = 0;
+        } completion:^(BOOL finished) {
+            [ctx completeTransition:![ctx transitionWasCancelled]];
+        }];
+    } else {
+        UIView *dim = [container viewWithTag:9901];
+        [UIView animateWithDuration:[self transitionDuration:ctx]
+                              delay:0
+             usingSpringWithDamping:0.88
+              initialSpringVelocity:0.5
+                            options:UIViewAnimationOptionCurveEaseInOut
+                         animations:^{
+            dim.alpha = 0.0;
+            toVC.view.transform = CGAffineTransformIdentity;
+            self.tabBarView.transform = CGAffineTransformIdentity;
+            self.miniPlayerView.transform = CGAffineTransformIdentity;
+            self.miniPlayerView.alpha = 1.0;
+            fromVC.view.frame = CGRectMake(0, miniY, fullBounds.size.width, fullBounds.size.height);
+            fromVC.view.alpha = 0.0;
+        } completion:^(BOOL finished) {
+            [dim removeFromSuperview];
+            fromVC.view.alpha = 1.0;
+            [ctx completeTransition:![ctx transitionWasCancelled]];
+        }];
+    }
+}
+
+@end
+
+// Custom artwork-morph transition: Full artwork shrinks smoothly into Up Next's 58x58 Now Playing thumbnail!
+@interface BCLUpNextAnimator : NSObject <UIViewControllerAnimatedTransitioning>
+@property (nonatomic, assign) BOOL presenting;
+@property (nonatomic, assign) CGRect sourceArtFrame;
+@property (nonatomic, strong, nullable) UIImage *artImage;
+@end
+
+@implementation BCLUpNextAnimator
+
+- (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)ctx {
+    return 0.42;
+}
+
+- (void)animateTransition:(id<UIViewControllerContextTransitioning>)ctx {
+    UIView *container = [ctx containerView];
+    UIViewController *fromVC = [ctx viewControllerForKey:UITransitionContextFromViewControllerKey];
+    UIViewController *toVC = [ctx viewControllerForKey:UITransitionContextToViewControllerKey];
+    CGRect targetThumbFrame = CGRectMake(0, 64, 58, 58);
+
+    UIImageView *morph = [[UIImageView alloc] initWithImage:self.artImage ?: [BCLTheme artworkPlaceholder]];
+    morph.contentMode = UIViewContentModeScaleAspectFill;
+    morph.clipsToBounds = YES;
+
+    if (self.presenting) {
+        toVC.view.frame = container.bounds;
+        toVC.view.alpha = 0.0;
+        [container addSubview:toVC.view];
+
+        morph.frame = self.sourceArtFrame;
+        [container addSubview:morph];
+
+        [UIView animateWithDuration:[self transitionDuration:ctx]
+                              delay:0
+             usingSpringWithDamping:0.86
+              initialSpringVelocity:0.5
+                            options:UIViewAnimationOptionCurveEaseInOut
+                         animations:^{
+            toVC.view.alpha = 1.0;
+            morph.frame = targetThumbFrame;
+        } completion:^(BOOL finished) {
+            [morph removeFromSuperview];
+            [ctx completeTransition:![ctx transitionWasCancelled]];
+        }];
+    } else {
+        morph.frame = targetThumbFrame;
+        [container addSubview:morph];
+
+        [UIView animateWithDuration:[self transitionDuration:ctx]
+                              delay:0
+             usingSpringWithDamping:0.86
+              initialSpringVelocity:0.5
+                            options:UIViewAnimationOptionCurveEaseInOut
+                         animations:^{
+            fromVC.view.alpha = 0.0;
+            morph.frame = self.sourceArtFrame;
+        } completion:^(BOOL finished) {
+            [morph removeFromSuperview];
+            [ctx completeTransition:![ctx transitionWasCancelled]];
+        }];
+    }
+}
+
+@end
+
 // Authentic iOS 8.4.1 Apple Music "Up Next / A continuación" sheet (editable, reorderable, swipe-to-remove)
-@interface BCLUpNextViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@interface BCLUpNextViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UIViewControllerTransitioningDelegate>
 @property (nonatomic, strong) UITableView *tableView;
+@property (nonatomic, assign) CGRect sourceArtFrame;
+@property (nonatomic, strong, nullable) UIImage *sourceArtImage;
 @end
 
 @implementation BCLUpNextViewController
@@ -172,6 +312,22 @@
 - (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)sourceIndexPath toIndexPath:(NSIndexPath *)destinationIndexPath {
     NSInteger start = [self upNextStartIndex];
     [[BCLAudioPlayer sharedPlayer] moveTrackFromIndex:(start + sourceIndexPath.row) toIndex:(start + destinationIndexPath.row)];
+}
+
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForPresentedController:(UIViewController *)presented presentingController:(UIViewController *)presenting sourceController:(UIViewController *)source {
+    BCLUpNextAnimator *a = [[BCLUpNextAnimator alloc] init];
+    a.presenting = YES;
+    a.sourceArtFrame = self.sourceArtFrame;
+    a.artImage = self.sourceArtImage;
+    return a;
+}
+
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForDismissedController:(UIViewController *)dismissed {
+    BCLUpNextAnimator *a = [[BCLUpNextAnimator alloc] init];
+    a.presenting = NO;
+    a.sourceArtFrame = self.sourceArtFrame;
+    a.artImage = self.sourceArtImage;
+    return a;
 }
 
 @end
@@ -545,6 +701,59 @@
     [self.view addSubview:self.moreButton];
 
     [self applyColors];
+
+    // Interactive swipe-down gesture on cover art / player to dismiss back into MiniPlayer!
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePanDismiss:)];
+    [self.view addGestureRecognizer:pan];
+}
+
+- (void)bounceView:(UIView *)v {
+    [UIView animateWithDuration:0.10 animations:^{
+        v.transform = CGAffineTransformMakeScale(0.84, 0.84);
+    } completion:^(BOOL finished) {
+        [UIView animateWithDuration:0.28 delay:0 usingSpringWithDamping:0.55 initialSpringVelocity:0.8 options:0 animations:^{
+            v.transform = CGAffineTransformIdentity;
+        } completion:nil];
+    }];
+}
+
+- (void)handlePanDismiss:(UIPanGestureRecognizer *)pan {
+    CGPoint tr = [pan translationInView:self.view];
+    CGPoint vel = [pan velocityInView:self.view];
+    if (pan.state == UIGestureRecognizerStateChanged) {
+        CGFloat dy = MAX(0, tr.y);
+        CGFloat scale = MAX(0.92, 1.0 - (dy / 1400.0));
+        self.view.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(scale, scale), CGAffineTransformMakeTranslation(0, dy));
+        self.view.layer.cornerRadius = MIN(16.0, dy / 10.0);
+        self.view.clipsToBounds = YES;
+    } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
+        if (tr.y > 90 || vel.y > 450) {
+            [self dismissViewControllerAnimated:YES completion:nil];
+        } else {
+            [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.6 options:0 animations:^{
+                self.view.transform = CGAffineTransformIdentity;
+                self.view.layer.cornerRadius = 0;
+            } completion:nil];
+        }
+    }
+}
+
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForPresentedController:(UIViewController *)presented presentingController:(UIViewController *)presenting sourceController:(UIViewController *)source {
+    BCLNowPlayingAnimator *a = [[BCLNowPlayingAnimator alloc] init];
+    a.presenting = YES;
+    a.miniRect = self.miniPlayerSourceRect;
+    a.tabBarView = self.tabBarSnapshotView;
+    a.miniPlayerView = self.miniPlayerView;
+    return a;
+}
+
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForDismissedController:(UIViewController *)dismissed {
+    BCLNowPlayingAnimator *a = [[BCLNowPlayingAnimator alloc] init];
+    a.presenting = NO;
+    a.miniRect = self.miniPlayerSourceRect;
+    a.tabBarView = self.tabBarSnapshotView;
+    a.miniPlayerView = self.miniPlayerView;
+    return a;
 }
 
 - (void)applyColors {
@@ -620,7 +829,9 @@
         __weak typeof(self) weakSelf = self;
         [[BCLImageLoader sharedLoader] loadURL:track.highResArtworkURL completion:^(UIImage *image) {
             if (image && [weakSelf.lastTrackId isEqualToString:track.trackId]) {
-                weakSelf.artworkView.image = image;
+                [UIView transitionWithView:weakSelf.artworkView duration:0.25 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
+                    weakSelf.artworkView.image = image;
+                } completion:nil];
                 [weakSelf applyCoverArtTint:image];
             }
         }];
@@ -642,20 +853,24 @@
 }
 
 - (void)handleDismiss { [self dismissViewControllerAnimated:YES completion:nil]; }
-- (void)handlePrev { [[BCLAudioPlayer sharedPlayer] previousTrack]; }
-- (void)handlePlayPause { [[BCLAudioPlayer sharedPlayer] togglePlayPause]; }
-- (void)handleNext { [[BCLAudioPlayer sharedPlayer] nextTrack]; }
-- (void)handleShuffle { [[BCLAudioPlayer sharedPlayer] toggleShuffle]; }
-- (void)handleRepeat { [[BCLAudioPlayer sharedPlayer] cycleRepeatMode]; }
+- (void)handlePrev { [self bounceView:self.prevButton]; [[BCLAudioPlayer sharedPlayer] previousTrack]; }
+- (void)handlePlayPause { [self bounceView:self.playPauseButton]; [[BCLAudioPlayer sharedPlayer] togglePlayPause]; }
+- (void)handleNext { [self bounceView:self.nextButton]; [[BCLAudioPlayer sharedPlayer] nextTrack]; }
+- (void)handleShuffle { [self bounceView:self.shuffleButton]; [[BCLAudioPlayer sharedPlayer] toggleShuffle]; }
+- (void)handleRepeat { [self bounceView:self.repeatButton]; [[BCLAudioPlayer sharedPlayer] cycleRepeatMode]; }
 
 - (void)handleFavorite {
+    [self bounceView:self.favButton];
     BCLTrack *t = [BCLAudioPlayer sharedPlayer].currentTrack;
     if (t) [[BCLStore sharedStore] toggleFavorite:t];
 }
 
 - (void)handleQueue {
     BCLUpNextViewController *upNext = [[BCLUpNextViewController alloc] init];
-    upNext.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    upNext.modalPresentationStyle = UIModalPresentationCustom;
+    upNext.transitioningDelegate = upNext;
+    upNext.sourceArtFrame = self.artworkView.frame;
+    upNext.sourceArtImage = self.artworkView.image;
     [self presentViewController:upNext animated:YES completion:nil];
 }
 

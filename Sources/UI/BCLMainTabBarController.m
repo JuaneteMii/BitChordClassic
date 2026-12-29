@@ -101,6 +101,11 @@
     __weak typeof(self) weakSelf = self;
     self.miniPlayer.onTap = ^{
         BCLNowPlayingViewController *np = [[BCLNowPlayingViewController alloc] init];
+        np.modalPresentationStyle = UIModalPresentationCustom;
+        np.transitioningDelegate = np;
+        np.miniPlayerSourceRect = weakSelf.miniPlayer.frame;
+        np.tabBarSnapshotView = weakSelf.tabBar;
+        np.miniPlayerView = weakSelf.miniPlayer;
         [weakSelf presentViewController:np animated:YES completion:nil];
     };
     [self.view addSubview:self.miniPlayer];
