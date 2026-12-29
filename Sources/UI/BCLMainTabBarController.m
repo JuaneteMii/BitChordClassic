@@ -39,68 +39,60 @@
     return item;
 }
 
-- (void)attachChromeToVC:(UIViewController *)vc includeSearch:(BOOL)includeSearch {
+- (void)attachChromeToVC:(UIViewController *)vc {
     vc.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[BCLTheme profileIconWithSize:26]
                                                                            style:UIBarButtonItemStylePlain
                                                                           target:self
-                                                                          action:@selector(openSettingsModal)];
-    if (includeSearch) {
-        vc.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSearch
-                                                                                             target:self
-                                                                                             action:@selector(openSearchTab)];
-    }
+                                                                          action:@selector(openBitChordTab)];
+    vc.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSearch
+                                                                                         target:self
+                                                                                         action:@selector(pushSearch)];
 }
 
 - (void)setupTabs {
-    // Late iOS 8.4.1 Apple Music layout (no Connect):
-    // 1. My Music | 2. Playlists | 3. For You | 4. New | 5. Search (plus top-left Profile -> Settings)
-    BCLLibraryViewController *myMusicVC = [[BCLLibraryViewController alloc] init];
-    [self attachChromeToVC:myMusicVC includeSearch:YES];
+    // Authentic iOS 8.4.1 Apple Music 5-tab bar (Search is top-right magnifying glass, BitChord uses crisp Connect icon)
+    BCLLibraryViewController *myMusicVC = [[BCLLibraryViewController alloc] initWithPlaylistsMode:NO];
+    [self attachChromeToVC:myMusicVC];
     UINavigationController *myMusic = [[UINavigationController alloc] initWithRootViewController:myMusicVC];
     myMusic.tabBarItem = [self tabItemWithTitle:[BCLL10n t:@"My Music" es:@"Mi música"] icon:BCLIconLibrary tag:0];
 
-    BCLLibraryViewController *playlistsVC = [[BCLLibraryViewController alloc] init];
-    playlistsVC.navigationItem.title = [BCLL10n t:@"Playlists" es:@"Listas"];
-    [self attachChromeToVC:playlistsVC includeSearch:YES];
+    BCLLibraryViewController *playlistsVC = [[BCLLibraryViewController alloc] initWithPlaylistsMode:YES];
+    [self attachChromeToVC:playlistsVC];
     UINavigationController *playlists = [[UINavigationController alloc] initWithRootViewController:playlistsVC];
     playlists.tabBarItem = [self tabItemWithTitle:[BCLL10n t:@"Playlists" es:@"Listas"] icon:BCLIconPlaylists tag:1];
 
     BCLHomeViewController *forYouVC = [[BCLHomeViewController alloc] initWithExplore:NO];
-    [self attachChromeToVC:forYouVC includeSearch:YES];
+    [self attachChromeToVC:forYouVC];
     UINavigationController *forYou = [[UINavigationController alloc] initWithRootViewController:forYouVC];
     forYou.tabBarItem = [self tabItemWithTitle:[BCLL10n t:@"For You" es:@"Para ti"] icon:BCLIconForYou tag:2];
 
     BCLHomeViewController *newVC = [[BCLHomeViewController alloc] initWithExplore:YES];
-    [self attachChromeToVC:newVC includeSearch:YES];
+    [self attachChromeToVC:newVC];
     UINavigationController *newTab = [[UINavigationController alloc] initWithRootViewController:newVC];
     newTab.tabBarItem = [self tabItemWithTitle:[BCLL10n t:@"New" es:@"Nuevo"] icon:BCLIconExplore tag:3];
 
-    BCLSearchViewController *searchVC = [[BCLSearchViewController alloc] init];
-    [self attachChromeToVC:searchVC includeSearch:NO];
-    UINavigationController *search = [[UINavigationController alloc] initWithRootViewController:searchVC];
-    search.tabBarItem = [self tabItemWithTitle:[BCLL10n t:@"Search" es:@"Buscar"] icon:BCLIconSearch tag:4];
+    BCLSettingsViewController *settingsVC = [[BCLSettingsViewController alloc] init];
+    settingsVC.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSearch
+                                                                                                 target:self
+                                                                                                 action:@selector(pushSearch)];
+    UINavigationController *settings = [[UINavigationController alloc] initWithRootViewController:settingsVC];
+    settings.tabBarItem = [self tabItemWithTitle:@"BitChord" icon:BCLIconSettings tag:4];
 
-    self.viewControllers = @[myMusic, playlists, forYou, newTab, search];
+    self.viewControllers = @[myMusic, playlists, forYou, newTab, settings];
     self.selectedIndex = 2; // Open on "For You"
 }
 
-- (void)openSettingsModal {
-    BCLSettingsViewController *settings = [[BCLSettingsViewController alloc] init];
-    settings.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
-                                                                                               target:self
-                                                                                               action:@selector(dismissSettingsModal)];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settings];
-    nav.navigationBar.barStyle = [BCLTheme isDark] ? UIBarStyleBlack : UIBarStyleDefault;
-    nav.navigationBar.tintColor = [BCLTheme accentColor];
-    [self presentViewController:nav animated:YES completion:nil];
-}
-
-- (void)dismissSettingsModal {
-    [self dismissViewControllerAnimated:YES completion:nil];
-}
-
-- (void)openSearchTab {
+- (void)openBitChordTab {
     self.selectedIndex = 4;
+}
+
+- (void)pushSearch {
+    UINavigationController *nav = (UINavigationController *)self.selectedViewController;
+    if ([nav isKindOfClass:[UINavigationController class]]) {
+        if ([nav.topViewController isKindOfClass:[BCLSearchViewController class]]) return;
+        BCLSearchViewController *search = [[BCLSearchViewController alloc] init];
+        [nav pushViewController:search animated:YES];
+    }
 }
 
 - (void)setupMiniPlayer {
@@ -137,7 +129,7 @@
     self.viewControllers[1].tabBarItem.title = [BCLL10n t:@"Playlists" es:@"Listas"];
     self.viewControllers[2].tabBarItem.title = [BCLL10n t:@"For You" es:@"Para ti"];
     self.viewControllers[3].tabBarItem.title = [BCLL10n t:@"New" es:@"Nuevo"];
-    self.viewControllers[4].tabBarItem.title = [BCLL10n t:@"Search" es:@"Buscar"];
+    self.viewControllers[4].tabBarItem.title = @"BitChord";
 }
 
 - (void)handlePlayerError:(NSNotification *)note {

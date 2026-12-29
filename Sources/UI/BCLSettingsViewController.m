@@ -4,6 +4,80 @@
 #import "BCLStore.h"
 #import "BCLImageLoader.h"
 
+@interface BCLBrowserLoginViewController : UIViewController <UIWebViewDelegate>
+@property (nonatomic, strong) UIWebView *webView;
+@property (nonatomic, copy) void (^onComplete)(BOOL saved);
+@end
+
+@implementation BCLBrowserLoginViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.navigationItem.title = [BCLL10n t:@"Sign in to YouTube" es:@"Iniciar sesión"];
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel
+                                                                                          target:self
+                                                                                          action:@selector(handleCancel)];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:[BCLL10n t:@"Save Session" es:@"Guardar"]
+                                                                              style:UIBarButtonItemStyleDone
+                                                                             target:self
+                                                                             action:@selector(captureCookies)];
+
+    self.webView = [[UIWebView alloc] initWithFrame:self.view.bounds];
+    self.webView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.webView.delegate = self;
+    self.webView.scalesPageToFit = YES;
+    [self.view addSubview:self.webView];
+
+    // Classic nojavascript=1 Google ServiceLogin flow that works on iOS 8–11 WebKit!
+    NSURL *url = [NSURL URLWithString:@"https://accounts.google.com/ServiceLogin?nojavascript=1&continue=https%3A%2F%2Fmusic.youtube.com%2F"];
+    [self.webView loadRequest:[NSURLRequest requestWithURL:url]];
+}
+
+- (void)webViewDidFinishLoad:(UIWebView *)webView {
+    NSString *currentURL = webView.request.URL.absoluteString ?: @"";
+    if ([currentURL containsString:@"music.youtube.com"] || [currentURL containsString:@"www.youtube.com"]) {
+        [self captureCookiesIfPresent:YES];
+    }
+}
+
+- (void)captureCookies {
+    [self captureCookiesIfPresent:NO];
+}
+
+- (void)captureCookiesIfPresent:(BOOL)silentIfMissing {
+    NSArray<NSHTTPCookie *> *cookies = [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookies];
+    NSMutableArray<NSString *> *pairs = [NSMutableArray array];
+    BOOL hasSapisid = NO;
+    for (NSHTTPCookie *c in cookies) {
+        if ([c.domain containsString:@"youtube.com"] || [c.domain containsString:@"google.com"]) {
+            [pairs addObject:[NSString stringWithFormat:@"%@=%@", c.name, c.value]];
+            if ([c.name isEqualToString:@"SAPISID"] || [c.name isEqualToString:@"__Secure-3PAPISID"]) {
+                hasSapisid = YES;
+            }
+        }
+    }
+    if (hasSapisid && pairs.count > 0) {
+        [BCLStore sharedStore].youtubeCookie = [pairs componentsJoinedByString:@"; "];
+        [self dismissViewControllerAnimated:YES completion:^{
+            if (self.onComplete) self.onComplete(YES);
+        }];
+    } else if (!silentIfMissing) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:[BCLL10n t:@"Not Signed In Yet" es:@"Sesión no detectada aún"]
+                                                                 message:[BCLL10n t:@"Finish signing in until YouTube Music loads, then tap Save." es:@"Termina de iniciar sesión hasta que cargue YouTube Music y pulsa Guardar."]
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+    }
+}
+
+- (void)handleCancel {
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (self.onComplete) self.onComplete(NO);
+    }];
+}
+
+@end
+
 @interface BCLSettingsViewController () <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UITableView *tableView;
 @end
@@ -27,7 +101,7 @@
 }
 
 - (void)updateTitle {
-    self.navigationItem.title = [BCLL10n t:@"Settings" es:@"Ajustes"];
+    self.navigationItem.title = @"BitChord";
     [self.tableView reloadData];
 }
 
@@ -51,7 +125,7 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case 0: return 1;
+        case 0: return 2;
         case 1: return 3;
         case 2: return 3;
         default: return 2;
@@ -60,15 +134,25 @@
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == 0) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"CookieCell"];
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"AccountCell"];
         cell.backgroundColor = [BCLTheme surfaceColor];
         BOOL hasCookie = [BCLStore sharedStore].youtubeCookie.length > 0;
-        cell.textLabel.text = hasCookie
-            ? [BCLL10n t:@"YouTube Cookie Saved ✓" es:@"Cookie de YouTube guardada ✓"]
-            : [BCLL10n t:@"Import YouTube Music Cookie" es:@"Importar Cookie de YouTube Music"];
-        cell.textLabel.textColor = hasCookie ? [BCLTheme textPrimary] : [BCLTheme accentColor];
-        cell.detailTextLabel.text = [BCLL10n t:@"Tap to paste SAPISID cookie for personalized Home" es:@"Toca para pegar cookie SAPISID para tu Inicio"];
-        cell.detailTextLabel.textColor = [BCLTheme textSecondary];
+        if (indexPath.row == 0) {
+            cell.textLabel.text = hasCookie
+                ? [BCLL10n t:@"Signed In to YouTube ✓" es:@"Sesión iniciada en YouTube ✓"]
+                : [BCLL10n t:@"Sign In with Browser (Classic)" es:@"Iniciar sesión en navegador (Clásico)"];
+            cell.textLabel.textColor = hasCookie ? [BCLTheme textPrimary] : [BCLTheme accentColor];
+            cell.detailTextLabel.text = [BCLL10n t:@"Uses nojavascript=1 login for iOS 8–11 WebKit" es:@"Usa enlace nojavascript=1 compatible con iOS 8–11"];
+            cell.detailTextLabel.textColor = [BCLTheme textSecondary];
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        } else {
+            cell.textLabel.text = [BCLL10n t:@"Paste Cookie Manually" es:@"Pegar Cookie manualmente"];
+            cell.textLabel.textColor = [BCLTheme accentColor];
+            cell.detailTextLabel.text = hasCookie
+                ? [BCLL10n t:@"Cookie saved — tap to edit or clear" es:@"Cookie guardada — toca para editar o borrar"]
+                : [BCLL10n t:@"Fallback: paste SAPISID cookie header" es:@"Alternativa: pegar cabecera Cookie con SAPISID"];
+            cell.detailTextLabel.textColor = [BCLTheme textSecondary];
+        }
         return cell;
     }
     if (indexPath.section == 1) {
@@ -113,7 +197,7 @@
     cell.detailTextLabel.textColor = [BCLTheme textSecondary];
     if (indexPath.row == 0) {
         cell.textLabel.text = @"BitChord Classic";
-        cell.detailTextLabel.text = @"v1.0.0 (iOS 8–11)";
+        cell.detailTextLabel.text = @"v1.2.0 (iOS 8–11)";
     } else {
         cell.textLabel.text = [BCLL10n t:@"System Version" es:@"Versión del sistema"];
         cell.detailTextLabel.text = [NSString stringWithFormat:@"iOS %@", [UIDevice currentDevice].systemVersion];
@@ -123,7 +207,16 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section == 0) {
+    if (indexPath.section == 0 && indexPath.row == 0) {
+        BCLBrowserLoginViewController *login = [[BCLBrowserLoginViewController alloc] init];
+        __weak typeof(self) weakSelf = self;
+        login.onComplete = ^(BOOL saved) {
+            if (saved) [weakSelf.tableView reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
+        };
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:login];
+        nav.navigationBar.tintColor = [BCLTheme accentColor];
+        [self presentViewController:nav animated:YES completion:nil];
+    } else if (indexPath.section == 0 && indexPath.row == 1) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:[BCLL10n t:@"YouTube Music Cookie" es:@"Cookie de YouTube Music"]
                                                                        message:[BCLL10n t:@"Paste your Cookie header from music.youtube.com (with SAPISID=...)." es:@"Pega tu cabecera Cookie de music.youtube.com (con SAPISID=...)."]
                                                                 preferredStyle:UIAlertControllerStyleAlert];

@@ -40,11 +40,19 @@
 - (nullable NSURL *)highResArtworkURL {
     if (self.artworkURLString.length == 0) return nil;
     NSString *s = self.artworkURLString;
-    if ([s containsString:@"lh3.googleusercontent.com"] || [s containsString:@"yt3.ggpht.com"]) {
+    if ([s containsString:@"googleusercontent.com"] || [s containsString:@"ggpht.com"]) {
         NSRange eq = [s rangeOfString:@"=" options:NSBackwardsSearch];
         if (eq.location != NSNotFound) {
-            s = [[s substringToIndex:eq.location] stringByAppendingString:@"=w600-h600-l90-rj"];
+            s = [[s substringToIndex:eq.location] stringByAppendingString:@"=w1080-h1080-l90-rj"];
+        } else {
+            s = [s stringByAppendingString:@"=w1080-h1080-l90-rj"];
         }
+    } else if ([s containsString:@"i.ytimg.com"]) {
+        NSRange q = [s rangeOfString:@"?"];
+        if (q.location != NSNotFound) s = [s substringToIndex:q.location];
+        s = [s stringByReplacingOccurrencesOfString:@"/default.jpg" withString:@"/sddefault.jpg"];
+        s = [s stringByReplacingOccurrencesOfString:@"/mqdefault.jpg" withString:@"/sddefault.jpg"];
+        s = [s stringByReplacingOccurrencesOfString:@"/hqdefault.jpg" withString:@"/sddefault.jpg"];
     }
     return [NSURL URLWithString:s];
 }

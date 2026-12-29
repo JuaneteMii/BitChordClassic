@@ -173,7 +173,12 @@
 
 - (void)loadArtworkFromURLString:(NSString *)urlStr {
     if (urlStr.length == 0) return;
-    NSURL *url = [NSURL URLWithString:urlStr];
+    NSString *s = urlStr;
+    if ([s containsString:@"googleusercontent.com"] || [s containsString:@"ggpht.com"]) {
+        NSRange eq = [s rangeOfString:@"=" options:NSBackwardsSearch];
+        if (eq.location != NSNotFound) s = [[s substringToIndex:eq.location] stringByAppendingString:@"=w1080-h1080-l90-rj"];
+    }
+    NSURL *url = [NSURL URLWithString:s];
     if (!url) return;
     __weak typeof(self) weakSelf = self;
     [[BCLImageLoader sharedLoader] loadURL:url completion:^(UIImage *image) {

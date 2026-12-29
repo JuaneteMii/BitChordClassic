@@ -376,6 +376,37 @@
 
     NSDictionary *dict = (NSDictionary *)node;
 
+    // Top Result card (musicCardShelfRenderer — often an Artist, Album, or top Song!)
+    NSDictionary *cardShelf = dict[@"musicCardShelfRenderer"];
+    if ([cardShelf isKindOfClass:[NSDictionary class]]) {
+        NSString *title = [self joinedRuns:cardShelf[@"title"][@"runs"]];
+        NSString *subtitle = [self joinedRuns:cardShelf[@"subtitle"][@"runs"]];
+        NSString *art = [self bestThumbnailURL:cardShelf[@"thumbnail"]];
+        NSString *browseId = cardShelf[@"title"][@"runs"][0][@"navigationEndpoint"][@"browseEndpoint"][@"browseId"]
+            ?: cardShelf[@"onTap"][@"browseEndpoint"][@"browseId"];
+        NSString *videoId = cardShelf[@"title"][@"runs"][0][@"navigationEndpoint"][@"watchEndpoint"][@"videoId"]
+            ?: cardShelf[@"onTap"][@"watchEndpoint"][@"videoId"];
+        if (browseId.length > 0 && title.length > 0) {
+            BCLCollection *c = [[BCLCollection alloc] init];
+            c.browseId = browseId;
+            c.title = title;
+            c.subtitle = subtitle;
+            c.artworkURLString = art;
+            c.kind = [browseId hasPrefix:@"UC"] ? @"artist" : ([browseId hasPrefix:@"MPRE"] ? @"album" : @"playlist");
+            [collections addObject:c];
+        } else if (videoId.length > 0 && title.length > 0) {
+            BCLTrack *t = [[BCLTrack alloc] init];
+            t.trackId = videoId;
+            t.title = title;
+            t.artist = subtitle;
+            t.artworkURLString = art;
+            t.sourceName = @"YouTube Music";
+            [tracks addObject:t];
+        }
+        [self collectItemsFromNode:cardShelf[@"contents"] tracks:tracks collections:collections];
+        return;
+    }
+
     // Song / list item
     NSDictionary *listItem = dict[@"musicResponsiveListItemRenderer"];
     if ([listItem isKindOfClass:[NSDictionary class]]) {
@@ -426,7 +457,7 @@
             c.title = title;
             c.subtitle = subtitle;
             c.artworkURLString = art;
-            c.kind = [browseId hasPrefix:@"MPRE"] ? @"album" : @"playlist";
+            c.kind = [browseId hasPrefix:@"UC"] ? @"artist" : ([browseId hasPrefix:@"MPRE"] ? @"album" : @"playlist");
             [collections addObject:c];
         }
         return;
@@ -454,7 +485,7 @@
             c.title = title;
             c.subtitle = subtitle;
             c.artworkURLString = art;
-            c.kind = [browseId hasPrefix:@"MPRE"] ? @"album" : @"playlist";
+            c.kind = [browseId hasPrefix:@"UC"] ? @"artist" : ([browseId hasPrefix:@"MPRE"] ? @"album" : @"playlist");
             [collections addObject:c];
         }
         return;

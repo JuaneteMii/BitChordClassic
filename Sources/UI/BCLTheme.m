@@ -74,8 +74,8 @@
         case BCLIconExplore:     assetName = selected ? @"ios8_tab_explore_sel" : @"ios8_tab_explore"; break;
         case BCLIconLibrary:     assetName = selected ? @"ios8_tab_library_sel" : @"ios8_tab_library"; break;
         case BCLIconPlaylists:   assetName = selected ? @"ios8_tab_playlists_sel" : @"ios8_tab_playlists"; break;
-        case BCLIconRadio:
-        case BCLIconSettings:    assetName = selected ? @"ios8_tab_radio_sel" : @"ios8_tab_radio"; break;
+        case BCLIconRadio:       assetName = selected ? @"ios8_tab_radio_sel" : @"ios8_tab_radio"; break;
+        case BCLIconSettings:    assetName = selected ? @"ios8_tab_connect_sel" : @"ios8_tab_connect"; break;
         case BCLIconSearch:      assetName = @"ios8_search"; break;
         case BCLIconPlay:        assetName = @"ios8_play"; break;
         case BCLIconPause:       assetName = @"ios8_pause"; break;
@@ -95,6 +95,9 @@
     if (assetName) {
         UIImage *raw = [UIImage imageNamed:assetName];
         if (raw) {
+            if ([assetName hasPrefix:@"ios8_tab_"]) {
+                return [raw imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            }
             CGSize src = raw.size;
             if (src.width > 0 && src.height > 0) {
                 CGFloat ratio = MIN(s / src.width, s / src.height);
@@ -262,15 +265,16 @@
             break;
         }
         case BCLIconLyrics: {
-            UIBezierPath *box = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(s * 0.16, s * 0.20, s * 0.68, s * 0.56) cornerRadius:s * 0.12];
-            box.lineWidth = lw;
+            // Ultra-thin 1.1pt iOS 8.4.1 style lyrics speech bubble
+            UIBezierPath *box = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(s * 0.16, s * 0.20, s * 0.68, s * 0.56) cornerRadius:s * 0.14];
+            box.lineWidth = 1.1;
             [box stroke];
             UIBezierPath *lines = [UIBezierPath bezierPath];
             [lines moveToPoint:CGPointMake(s * 0.30, s * 0.40)];
             [lines addLineToPoint:CGPointMake(s * 0.70, s * 0.40)];
             [lines moveToPoint:CGPointMake(s * 0.30, s * 0.56)];
             [lines addLineToPoint:CGPointMake(s * 0.56, s * 0.56)];
-            lines.lineWidth = lw * 0.9;
+            lines.lineWidth = 1.1;
             [lines stroke];
             break;
         }

@@ -90,13 +90,13 @@
     self.artworkView.image = [BCLTheme artworkPlaceholder];
     [self.view addSubview:self.artworkView];
 
-    // Circular translucent down-chevron in top-left corner (exact iOS 8.4.1 position)
+    // Circular translucent down-chevron in top-left corner (exact iOS 8.4.1 position, easy tap target)
     self.dismissButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.dismissButton.frame = CGRectMake(12, 26, 28, 28);
-    self.dismissButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.65];
-    self.dismissButton.layer.cornerRadius = 14;
+    self.dismissButton.frame = CGRectMake(12, 24, 34, 34);
+    self.dismissButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.70];
+    self.dismissButton.layer.cornerRadius = 17;
     self.dismissButton.tintColor = [UIColor colorWithWhite:0.1 alpha:1.0];
-    [self.dismissButton setImage:[BCLTheme icon:BCLIconChevronDown size:15] forState:UIControlStateNormal];
+    [self.dismissButton setImage:[BCLTheme icon:BCLIconChevronDown size:18] forState:UIControlStateNormal];
     [self.dismissButton addTarget:self action:@selector(handleDismiss) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.dismissButton];
 
