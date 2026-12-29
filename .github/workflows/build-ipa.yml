@@ -7,17 +7,16 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Theos + Linux iOS Toolchain + iOS 11.2 SDK (armv7 + arm64)
+      - name: Install Theos + Linux iOS Toolchain + iOS 10.3 SDK (armv7 + arm64)
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git curl unzip zip fakeroot xz-utils perl libtinfo6
-          sudo ln -sf /lib/x86_64-linux-gnu/libtinfo.so.6 /lib/x86_64-linux-gnu/libtinfo.so.5 || true
+          sudo apt-get install -y build-essential git curl unzip zip fakeroot xz-utils perl libtinfo5
           sudo curl -L https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 -o /usr/local/bin/ldid
           sudo chmod +x /usr/local/bin/ldid
           git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
