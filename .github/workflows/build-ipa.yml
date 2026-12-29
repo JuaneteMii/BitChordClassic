@@ -34,6 +34,7 @@ jobs:
           unzip -q /tmp/sdks.zip "sdks-master/iPhoneOS9.3.sdk/*" -d /tmp/sdks_ext
           mv /tmp/sdks_ext/sdks-master/iPhoneOS9.3.sdk "$HOME/theos/sdks/"
           sed -i 's|, /usr/lib/system/liblaunch\.dylib||g' "$HOME/theos/sdks/iPhoneOS9.3.sdk/usr/lib/libSystem.B.tbd"
+          sed -i 's|__Unwind_SjLj_Resume,|__Unwind_Resume, __Unwind_SjLj_Resume,|g' "$HOME/theos/sdks/iPhoneOS9.3.sdk/usr/lib/system/libunwind.tbd"
           ls -la "$HOME/theos/sdks/iPhoneOS9.3.sdk"
           ls -la "$HOME/theos/toolchain/linux/iphone/bin" | head -n 20
 
