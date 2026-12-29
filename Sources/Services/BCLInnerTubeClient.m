@@ -215,10 +215,16 @@
 #pragma mark - Collection / Album / Playlist Detail
 
 - (void)fetchCollection:(NSString *)browseId completion:(void (^)(NSString * _Nullable, NSString * _Nullable, NSString * _Nullable, NSArray<BCLTrack *> *))completion {
+    [self fetchCollectionDetail:browseId completion:^(NSString *title, NSString *subtitle, NSString *artwork, NSArray<BCLTrack *> *tracks, NSArray<BCLCollection *> *collections) {
+        completion(title, subtitle, artwork, tracks);
+    }];
+}
+
+- (void)fetchCollectionDetail:(NSString *)browseId completion:(void (^)(NSString * _Nullable, NSString * _Nullable, NSString * _Nullable, NSArray<BCLTrack *> *, NSArray<BCLCollection *> *))completion {
     NSMutableURLRequest *req = [self webRemixRequest:@"browse" body:@{@"browseId": browseId ?: @""} authenticated:YES];
     [[self.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSMutableArray<BCLTrack *> *tracks = [NSMutableArray array];
-        NSMutableArray<BCLCollection *> *unused = [NSMutableArray array];
+        NSMutableArray<BCLCollection *> *cols = [NSMutableArray array];
         NSString *title = nil;
         NSString *subtitle = nil;
         NSString *artwork = nil;
@@ -233,19 +239,84 @@
                     subtitle = [self joinedRuns:header[@"subtitle"][@"runs"]];
                     artwork = [self bestThumbnailURL:header[@"thumbnail"]];
                 }
-                [self collectItemsFromNode:json tracks:tracks collections:unused];
+                [self collectItemsFromNode:json tracks:tracks collections:cols];
                 for (BCLTrack *t in tracks) {
                     if (t.artworkURLString.length == 0 && artwork.length > 0) {
                         t.artworkURLString = artwork;
                     }
-                    if (t.album.length == 0 && title.length > 0) {
+                    if (t.album.length == 0 && title.length > 0 && ![browseId hasPrefix:@"UC"]) {
                         t.album = title;
                     }
+                }
+                // Filter out self-links and keep albums/singles/playlists cleanly deduplicated
+                NSMutableArray<BCLCollection *> *filtered = [NSMutableArray array];
+                NSMutableSet<NSString *> *seenIds = [NSMutableSet set];
+                if (browseId.length > 0) [seenIds addObject:browseId];
+                for (BCLCollection *c in cols) {
+                    if (c.browseId.length == 0 || [seenIds containsObject:c.browseId]) continue;
+                    if ([browseId hasPrefix:@"UC"] && [c.kind isEqualToString:@"artist"]) continue;
+                    [seenIds addObject:c.browseId];
+                    [filtered addObject:c];
+                }
+                cols = filtered;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(title, subtitle, artwork, tracks, cols);
+        });
+    }] resume];
+}
+
+- (void)findOfficialAudioVideoIdForTrack:(BCLTrack *)track completion:(void (^)(NSString * _Nullable))completion {
+    NSString *rawTitle = track.title ?: @"";
+    NSString *artist = track.artist ?: @"";
+    // Strip common music-video suffixes to get the clean studio track title
+    NSString *cleanTitle = rawTitle;
+    NSArray<NSString *> *patterns = @[
+        @"\\([^)]*(official|music\\s*video|video\\s*oficial|lyric|audio|mv|hd|4k|live)[^)]*\\)",
+        @"\\[[^\\]]*(official|music\\s*video|video\\s*oficial|lyric|audio|mv|hd|4k|live)[^\\]]*\\]"
+    ];
+    for (NSString *pat in patterns) {
+        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:pat options:NSRegularExpressionCaseInsensitive error:nil];
+        cleanTitle = [rx stringByReplacingMatchesInString:cleanTitle options:0 range:NSMakeRange(0, cleanTitle.length) withTemplate:@""];
+    }
+    cleanTitle = [cleanTitle stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (cleanTitle.length == 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(nil); });
+        return;
+    }
+
+    NSString *query = (artist.length > 0) ? [NSString stringWithFormat:@"%@ %@", cleanTitle, artist] : cleanTitle;
+    // Official YouTube Music Songs-only (ATV studio audio) search filter
+    NSMutableURLRequest *req = [self webRemixRequest:@"search" body:@{
+        @"query": query,
+        @"params": @"EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
+    } authenticated:NO];
+
+    [[self.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSString *matchedId = nil;
+        if (data.length > 0) {
+            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([json isKindOfClass:[NSDictionary class]]) {
+                NSMutableArray<BCLTrack *> *tracks = [NSMutableArray array];
+                NSMutableArray<BCLCollection *> *unused = [NSMutableArray array];
+                [self collectItemsFromNode:json tracks:tracks collections:unused];
+                NSString *wantTitle = [cleanTitle lowercaseString];
+                for (BCLTrack *cand in tracks) {
+                    if (cand.trackId.length == 0) continue;
+                    NSString *ct = [cand.title lowercaseString] ?: @"";
+                    if ([ct containsString:wantTitle] || [wantTitle containsString:ct]) {
+                        matchedId = cand.trackId;
+                        break;
+                    }
+                }
+                if (!matchedId && tracks.firstObject.trackId.length > 0) {
+                    matchedId = tracks.firstObject.trackId;
                 }
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            completion(title, subtitle, artwork, tracks);
+            completion(matchedId);
         });
     }] resume];
 }

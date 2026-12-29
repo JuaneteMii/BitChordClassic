@@ -453,9 +453,7 @@ typedef NS_ENUM(NSInteger, BCLMyMusicFilter) {
     if (self.filter == BCLMyMusicFilterArtists) {
         NSString *artist = self.artistNames[indexPath.row];
         NSArray<BCLTrack *> *tracks = self.tracksByArtist[artist] ?: @[];
-        BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithTitle:artist
-                                                                                    subtitle:[NSString stringWithFormat:@"%ld %@", (long)tracks.count, [BCLL10n t:@"songs" es:@"canciones"]]
-                                                                                      tracks:tracks];
+        BCLCollectionViewController *vc = [[BCLCollectionViewController alloc] initWithLocalArtist:artist tracks:tracks];
         [self.navigationController pushViewController:vc animated:YES];
         return;
     }

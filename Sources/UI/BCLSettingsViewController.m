@@ -127,7 +127,7 @@
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
         case 0: return 2;
-        case 1: return 3;
+        case 1: return 4;
         case 2: return 3;
         default: return 2;
     }
@@ -171,6 +171,10 @@
             cell.textLabel.text = @"JioSaavn (320 kbps AAC)";
             sw.on = [BCLStore sharedStore].jioSaavnEnabled;
             [sw addTarget:self action:@selector(toggleJioSaavn:) forControlEvents:UIControlEventValueChanged];
+        } else if (indexPath.row == 2) {
+            cell.textLabel.text = [BCLL10n t:@"Prefer music-only version" es:@"Preferir versión solo audio"];
+            sw.on = [BCLStore sharedStore].preferMusicOnlyVersion;
+            [sw addTarget:self action:@selector(toggleMusicOnly:) forControlEvents:UIControlEventValueChanged];
         } else {
             cell.textLabel.text = [BCLL10n t:@"Infinite Autoplay" es:@"Reproducción infinita"];
             sw.on = [BCLStore sharedStore].autoplayEnabled;
@@ -198,7 +202,7 @@
     cell.detailTextLabel.textColor = [BCLTheme textSecondary];
     if (indexPath.row == 0) {
         cell.textLabel.text = @"BitChord Classic";
-        cell.detailTextLabel.text = @"v1.7.0 (iOS 8–11)";
+        cell.detailTextLabel.text = @"v1.8.1 (iOS 8–11)";
     } else {
         cell.textLabel.text = [BCLL10n t:@"System Version" es:@"Versión del sistema"];
         cell.detailTextLabel.text = [NSString stringWithFormat:@"iOS %@", [UIDevice currentDevice].systemVersion];
@@ -240,6 +244,7 @@
 
 - (void)toggleDark:(UISwitch *)sw { [BCLStore sharedStore].darkMode = sw.on; }
 - (void)toggleJioSaavn:(UISwitch *)sw { [BCLStore sharedStore].jioSaavnEnabled = sw.on; }
+- (void)toggleMusicOnly:(UISwitch *)sw { [BCLStore sharedStore].preferMusicOnlyVersion = sw.on; }
 - (void)toggleAutoplay:(UISwitch *)sw { [BCLStore sharedStore].autoplayEnabled = sw.on; }
 
 @end

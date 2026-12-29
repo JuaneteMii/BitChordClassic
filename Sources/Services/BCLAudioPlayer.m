@@ -160,7 +160,11 @@ NSString * const BCLPlayerErrorNotification = @"BCLPlayerErrorNotification";
         if (isfinite(sec) && sec >= 0) self.currentTime = sec;
         if (self.player.currentItem) {
             double dur = CMTimeGetSeconds(self.player.currentItem.duration);
-            if (isfinite(dur) && dur > 0) self.duration = dur;
+            if (isfinite(dur) && dur > 0) {
+                if (self.duration <= 1.0 || dur >= self.duration * 0.92) {
+                    self.duration = dur;
+                }
+            }
         }
         [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerTimeDidUpdateNotification object:nil];
     }];
@@ -252,18 +256,56 @@ NSString * const BCLPlayerErrorNotification = @"BCLPlayerErrorNotification";
     }
 }
 
+- (BOOL)trackLooksLikeMusicVideo:(BCLTrack *)track {
+    NSString *titleLow = [track.title lowercaseString] ?: @"";
+    NSArray<NSString *> *markers = @[@"official video", @"music video", @"video oficial", @"lyric video", @"(mv)", @"[mv]", @"official mv"];
+    for (NSString *m in markers) {
+        if ([titleLow containsString:m]) return YES;
+    }
+    NSString *art = [track.artworkURLString lowercaseString] ?: @"";
+    // YouTube music videos use 16:9 i.ytimg.com thumbnails, whereas official Art Tracks (ATV) use lh3.googleusercontent.com square covers
+    if ([art containsString:@"i.ytimg.com"] || [art containsString:@"ytimg.com/vi/"]) {
+        return YES;
+    }
+    return NO;
+}
+
 - (void)resolveYouTubeForTrack:(BCLTrack *)track token:(NSString *)token {
-    [[BCLInnerTubeClient sharedClient] resolveStreamForVideoId:track.trackId completion:^(BCLResolvedStream *stream, NSString *errMsg) {
-        if (![self.resolutionToken isEqualToString:token]) return;
-        if (stream) {
-            [self playResolvedStream:stream token:token];
-        } else {
-            self.isLoading = NO;
-            self.activeQualityLabel = @"";
-            [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerStateDidChangeNotification object:nil];
-            [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerErrorNotification object:(errMsg ?: @"Playback error")];
-        }
-    }];
+    void (^resolveById)(NSString *) = ^(NSString *vid) {
+        [[BCLInnerTubeClient sharedClient] resolveStreamForVideoId:vid completion:^(BCLResolvedStream *stream, NSString *errMsg) {
+            if (![self.resolutionToken isEqualToString:token]) return;
+            if (stream) {
+                [self playResolvedStream:stream token:token];
+            } else if (![vid isEqualToString:track.trackId]) {
+                // Fallback to original trackId if ATV swap failed
+                [[BCLInnerTubeClient sharedClient] resolveStreamForVideoId:track.trackId completion:^(BCLResolvedStream *fbStream, NSString *fbErr) {
+                    if (![self.resolutionToken isEqualToString:token]) return;
+                    if (fbStream) {
+                        [self playResolvedStream:fbStream token:token];
+                    } else {
+                        self.isLoading = NO;
+                        self.activeQualityLabel = @"";
+                        [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerStateDidChangeNotification object:nil];
+                        [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerErrorNotification object:(fbErr ?: @"Playback error")];
+                    }
+                }];
+            } else {
+                self.isLoading = NO;
+                self.activeQualityLabel = @"";
+                [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerStateDidChangeNotification object:nil];
+                [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerErrorNotification object:(errMsg ?: @"Playback error")];
+            }
+        }];
+    };
+
+    if ([BCLStore sharedStore].preferMusicOnlyVersion && [self trackLooksLikeMusicVideo:track]) {
+        [[BCLInnerTubeClient sharedClient] findOfficialAudioVideoIdForTrack:track completion:^(NSString * _Nullable atvId) {
+            if (![self.resolutionToken isEqualToString:token]) return;
+            resolveById(atvId.length > 0 ? atvId : track.trackId);
+        }];
+    } else {
+        resolveById(track.trackId);
+    }
 }
 
 - (void)playResolvedStream:(BCLResolvedStream *)stream token:(NSString *)token {

@@ -16,6 +16,7 @@ extern NSString * const BCLThemeDidChangeNotification;
 
 @property (nonatomic, assign) BOOL darkMode;
 @property (nonatomic, assign) BOOL jioSaavnEnabled;
+@property (nonatomic, assign) BOOL preferMusicOnlyVersion;
 @property (nonatomic, assign) BOOL autoplayEnabled;
 @property (nonatomic, copy, nullable) NSString *youtubeCookie;
 

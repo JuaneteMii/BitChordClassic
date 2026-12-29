@@ -33,6 +33,7 @@ NSString * const BCLThemeDidChangeNotification = @"BCLThemeDidChangeNotification
         _origAudioIDs = [NSMutableSet set];
         _darkMode = NO; // Classic Apple Music iOS 8.4/9 is crisp white by default!
         _jioSaavnEnabled = YES;
+        _preferMusicOnlyVersion = YES;
         _autoplayEnabled = YES;
 
         NSURL *docs = [[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
@@ -57,6 +58,11 @@ NSString * const BCLThemeDidChangeNotification = @"BCLThemeDidChangeNotification
 
 - (void)setJioSaavnEnabled:(BOOL)jioSaavnEnabled {
     _jioSaavnEnabled = jioSaavnEnabled;
+    [self save];
+}
+
+- (void)setPreferMusicOnlyVersion:(BOOL)preferMusicOnlyVersion {
+    _preferMusicOnlyVersion = preferMusicOnlyVersion;
     [self save];
 }
 
@@ -137,6 +143,7 @@ NSString * const BCLThemeDidChangeNotification = @"BCLThemeDidChangeNotification
 
     if (dict[@"darkMode"]) _darkMode = [dict[@"darkMode"] boolValue];
     if (dict[@"jioSaavnEnabled"]) _jioSaavnEnabled = [dict[@"jioSaavnEnabled"] boolValue];
+    if (dict[@"preferMusicOnlyVersion"]) _preferMusicOnlyVersion = [dict[@"preferMusicOnlyVersion"] boolValue];
     if (dict[@"autoplayEnabled"]) _autoplayEnabled = [dict[@"autoplayEnabled"] boolValue];
     if ([dict[@"youtubeCookie"] isKindOfClass:[NSString class]]) _youtubeCookie = dict[@"youtubeCookie"];
 
@@ -166,6 +173,7 @@ NSString * const BCLThemeDidChangeNotification = @"BCLThemeDidChangeNotification
     NSMutableDictionary *dict = [NSMutableDictionary dictionary];
     dict[@"darkMode"] = @(self.darkMode);
     dict[@"jioSaavnEnabled"] = @(self.jioSaavnEnabled);
+    dict[@"preferMusicOnlyVersion"] = @(self.preferMusicOnlyVersion);
     dict[@"autoplayEnabled"] = @(self.autoplayEnabled);
     if (self.youtubeCookie) dict[@"youtubeCookie"] = self.youtubeCookie;
     dict[@"favorites"] = favs;

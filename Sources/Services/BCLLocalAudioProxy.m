@@ -373,7 +373,10 @@ static uint8_t bcl_freqIndexForSampleRate(NSInteger sr) {
             uint16_t sr = bcl_readU16(b + i + 28);
             if (ch >= 1 && ch <= 7) ps.chanCfg = (uint8_t)ch;
             if (sr >= 7350) ps.freqIdx = bcl_freqIndexForSampleRate(sr);
-            break;
+        } else if (b[i] == 't' && b[i+1] == 'r' && b[i+2] == 'e' && b[i+3] == 'x' && i + 24 <= len) {
+            // trex: type(4) + ver/flags(4) + trackID(4) + defSampleDesc(4) + defSampleDur(4) + defSampleSize(4)
+            uint32_t defSz = bcl_readU32(b + i + 20);
+            if (defSz > 0) ps.defaultSampleSize = defSz;
         }
     }
 }
@@ -385,9 +388,36 @@ static uint8_t bcl_freqIndexForSampleRate(NSInteger sr) {
     const uint8_t *b = (const uint8_t *)raw.bytes;
     NSUInteger len = raw.length;
 
-    // 1. Locate 'moof' and 'mdat' top-level boxes
-    NSUInteger moofStart = 0, moofEnd = 0;
-    NSUInteger mdatPayloadStart = 0, mdatEnd = 0;
+    // Emit 73-byte HLS Packed Audio ID3v2.4 timestamp tag + ADTS AAC frames for EVERY (moof, mdat) pair in this segment
+    NSMutableData *out = [NSMutableData dataWithCapacity:len + 4096];
+
+    // ID3v2.4 PRIV com.apple.streaming.transportStreamTimestamp (73 bytes total)
+    uint8_t id3[73] = {0};
+    id3[0] = 'I'; id3[1] = 'D'; id3[2] = '3';
+    id3[3] = 0x04; id3[4] = 0x00; id3[5] = 0x00;
+    id3[6] = 0x00; id3[7] = 0x00; id3[8] = 0x00; id3[9] = 63;
+    id3[10] = 'P'; id3[11] = 'R'; id3[12] = 'I'; id3[13] = 'V';
+    id3[14] = 0x00; id3[15] = 0x00; id3[16] = 0x00; id3[17] = 53;
+    id3[18] = 0x00; id3[19] = 0x00;
+    static const char kOwner[] = "com.apple.streaming.transportStreamTimestamp";
+    for (int k = 0; k < 45; k++) {
+        id3[20 + k] = (uint8_t)kOwner[k];
+    }
+    uint64_t pts = ((uint64_t)llround(seg.startTime * 90000.0)) & 0x1FFFFFFFFULL;
+    for (int k = 0; k < 8; k++) {
+        id3[65 + k] = (uint8_t)((pts >> (56 - k * 8)) & 0xFF);
+    }
+    [out appendBytes:id3 length:sizeof(id3)];
+
+    uint8_t profile = 1; // AAC-LC (audioObjectType 2 - 1)
+    uint8_t freqIdx = ps.freqIdx;
+    uint8_t chanCfg = ps.chanCfg;
+    uint8_t adts[7];
+    NSUInteger emittedFrames = 0;
+
+    uint32_t *pendingSizes = NULL;
+    uint32_t pendingCount = 0;
+
     NSUInteger pos = 0;
     while (pos + 8 <= len) {
         uint64_t boxSize = bcl_readU32(b + pos);
@@ -401,131 +431,94 @@ static uint8_t bcl_freqIndexForSampleRate(NSInteger sr) {
         if (boxSize < hdrSize || pos + boxSize > len) break;
 
         if (b[pos+4] == 'm' && b[pos+5] == 'o' && b[pos+6] == 'o' && b[pos+7] == 'f') {
-            moofStart = pos + hdrSize;
-            moofEnd = (NSUInteger)(pos + boxSize);
+            if (pendingSizes) { free(pendingSizes); pendingSizes = NULL; pendingCount = 0; }
+            NSUInteger moofStart = pos + hdrSize;
+            NSUInteger moofEnd = (NSUInteger)(pos + boxSize);
+            uint32_t defaultSampleSize = ps.defaultSampleSize;
+
+            NSUInteger mpos = moofStart;
+            while (mpos + 8 <= moofEnd) {
+                uint32_t bsz = bcl_readU32(b + mpos);
+                if (bsz < 8 || mpos + bsz > moofEnd) break;
+                if (b[mpos+4] == 't' && b[mpos+5] == 'r' && b[mpos+6] == 'a' && b[mpos+7] == 'f') {
+                    NSUInteger tpos = mpos + 8;
+                    NSUInteger tend = mpos + bsz;
+                    while (tpos + 8 <= tend) {
+                        uint32_t csz = bcl_readU32(b + tpos);
+                        if (csz < 8 || tpos + csz > tend) break;
+                        if (b[tpos+4] == 't' && b[tpos+5] == 'f' && b[tpos+6] == 'h' && b[tpos+7] == 'd') {
+                            if (csz >= 16) {
+                                uint32_t tfFlags = ((uint32_t)b[tpos+9] << 16) | ((uint32_t)b[tpos+10] << 8) | (uint32_t)b[tpos+11];
+                                NSUInteger fp = tpos + 16;
+                                if (tfFlags & 0x000001) fp += 8;
+                                if (tfFlags & 0x000002) fp += 4;
+                                if (tfFlags & 0x000008) fp += 4;
+                                if ((tfFlags & 0x000010) && fp + 4 <= tpos + csz) {
+                                    defaultSampleSize = bcl_readU32(b + fp);
+                                }
+                            }
+                        } else if (b[tpos+4] == 't' && b[tpos+5] == 'r' && b[tpos+6] == 'u' && b[tpos+7] == 'n') {
+                            if (csz >= 16) {
+                                uint32_t trFlags = ((uint32_t)b[tpos+9] << 16) | ((uint32_t)b[tpos+10] << 8) | (uint32_t)b[tpos+11];
+                                uint32_t count = bcl_readU32(b + tpos + 12);
+                                NSUInteger rp = tpos + 16;
+                                if (trFlags & 0x000001) rp += 4;
+                                if (trFlags & 0x000004) rp += 4;
+                                if (count > 0 && count < 65536) {
+                                    uint32_t *resized = (uint32_t *)realloc(pendingSizes, sizeof(uint32_t) * (pendingCount + count));
+                                    if (resized) {
+                                        pendingSizes = resized;
+                                        for (uint32_t i = 0; i < count; i++) {
+                                            if (trFlags & 0x000100) rp += 4;
+                                            uint32_t ssz = defaultSampleSize;
+                                            if (trFlags & 0x000200) {
+                                                if (rp + 4 <= tpos + csz) ssz = bcl_readU32(b + rp);
+                                                rp += 4;
+                                            }
+                                            if (trFlags & 0x000400) rp += 4;
+                                            if (trFlags & 0x000800) rp += 4;
+                                            pendingSizes[pendingCount + i] = ssz;
+                                        }
+                                        pendingCount += count;
+                                    }
+                                }
+                            }
+                        }
+                        tpos += csz;
+                    }
+                }
+                mpos += bsz;
+            }
         } else if (b[pos+4] == 'm' && b[pos+5] == 'd' && b[pos+6] == 'a' && b[pos+7] == 't') {
-            mdatPayloadStart = pos + hdrSize;
-            mdatEnd = (NSUInteger)(pos + boxSize);
+            NSUInteger mdatCursor = pos + hdrSize;
+            NSUInteger mdatEnd = (NSUInteger)(pos + boxSize);
+            if (pendingSizes && pendingCount > 0) {
+                for (uint32_t i = 0; i < pendingCount; i++) {
+                    uint32_t ssz = pendingSizes[i];
+                    if (ssz == 0 || mdatCursor + ssz > mdatEnd) break;
+                    uint32_t frameLen = ssz + 7;
+                    adts[0] = 0xFF;
+                    adts[1] = 0xF1;
+                    adts[2] = (uint8_t)(((profile & 0x03) << 6) | ((freqIdx & 0x0F) << 2) | ((chanCfg >> 2) & 0x01));
+                    adts[3] = (uint8_t)(((chanCfg & 0x03) << 6) | ((frameLen >> 11) & 0x03));
+                    adts[4] = (uint8_t)((frameLen >> 3) & 0xFF);
+                    adts[5] = (uint8_t)(((frameLen & 0x07) << 5) | 0x1F);
+                    adts[6] = 0xFC;
+                    [out appendBytes:adts length:7];
+                    [out appendBytes:(b + mdatCursor) length:ssz];
+                    mdatCursor += ssz;
+                    emittedFrames++;
+                }
+                free(pendingSizes);
+                pendingSizes = NULL;
+                pendingCount = 0;
+            }
         }
         pos += (NSUInteger)boxSize;
     }
 
-    if (moofEnd <= moofStart || mdatEnd <= mdatPayloadStart) return nil;
-
-    // 2. Walk moof -> traf -> (tfhd, trun) to extract per-sample AAC frame sizes
-    uint32_t defaultSampleSize = ps.defaultSampleSize;
-    uint32_t *sampleSizes = NULL;
-    uint32_t sampleCount = 0;
-
-    NSUInteger mpos = moofStart;
-    while (mpos + 8 <= moofEnd) {
-        uint32_t bsz = bcl_readU32(b + mpos);
-        if (bsz < 8 || mpos + bsz > moofEnd) break;
-        if (b[mpos+4] == 't' && b[mpos+5] == 'r' && b[mpos+6] == 'a' && b[mpos+7] == 'f') {
-            NSUInteger tpos = mpos + 8;
-            NSUInteger tend = mpos + bsz;
-            while (tpos + 8 <= tend) {
-                uint32_t csz = bcl_readU32(b + tpos);
-                if (csz < 8 || tpos + csz > tend) break;
-                if (b[tpos+4] == 't' && b[tpos+5] == 'f' && b[tpos+6] == 'h' && b[tpos+7] == 'd') {
-                    if (csz >= 16) {
-                        uint32_t tfFlags = ((uint32_t)b[tpos+9] << 16) | ((uint32_t)b[tpos+10] << 8) | (uint32_t)b[tpos+11];
-                        NSUInteger fp = tpos + 16; // skip size(4)+type(4)+ver/flags(4)+trackID(4)
-                        if (tfFlags & 0x000001) fp += 8; // base_data_offset
-                        if (tfFlags & 0x000002) fp += 4; // sample_description_index
-                        if (tfFlags & 0x000008) fp += 4; // default_sample_duration
-                        if ((tfFlags & 0x000010) && fp + 4 <= tpos + csz) {
-                            defaultSampleSize = bcl_readU32(b + fp);
-                        }
-                    }
-                } else if (b[tpos+4] == 't' && b[tpos+5] == 'r' && b[tpos+6] == 'u' && b[tpos+7] == 'n') {
-                    if (csz >= 16) {
-                        uint32_t trFlags = ((uint32_t)b[tpos+9] << 16) | ((uint32_t)b[tpos+10] << 8) | (uint32_t)b[tpos+11];
-                        uint32_t count = bcl_readU32(b + tpos + 12);
-                        NSUInteger rp = tpos + 16;
-                        if (trFlags & 0x000001) rp += 4; // data_offset
-                        if (trFlags & 0x000004) rp += 4; // first_sample_flags
-
-                        if (count > 0 && count < 65536) {
-                            sampleSizes = (uint32_t *)malloc(sizeof(uint32_t) * count);
-                            if (sampleSizes) {
-                                sampleCount = count;
-                                for (uint32_t i = 0; i < count; i++) {
-                                    if (trFlags & 0x000100) rp += 4; // sample_duration
-                                    uint32_t ssz = defaultSampleSize;
-                                    if (trFlags & 0x000200) {
-                                        if (rp + 4 <= tpos + csz) ssz = bcl_readU32(b + rp);
-                                        rp += 4;
-                                    }
-                                    if (trFlags & 0x000400) rp += 4; // sample_flags
-                                    if (trFlags & 0x000800) rp += 4; // sample_composition_time_offset
-                                    sampleSizes[i] = ssz;
-                                }
-                            }
-                        }
-                    }
-                }
-                tpos += csz;
-            }
-        }
-        mpos += bsz;
-    }
-
-    if (!sampleSizes || sampleCount == 0) {
-        if (sampleSizes) free(sampleSizes);
-        return nil;
-    }
-
-    // 3. Emit 73-byte HLS Packed Audio ID3v2.4 timestamp tag + ADTS AAC frames
-    NSMutableData *out = [NSMutableData dataWithCapacity:(mdatEnd - mdatPayloadStart) + sampleCount * 7 + 80];
-
-    // ID3v2.4 PRIV com.apple.streaming.transportStreamTimestamp (73 bytes total)
-    uint8_t id3[73] = {0};
-    // Header (10 bytes): "ID3", v2.4.0, flags=0, syncsafe size=63 (0x3F)
-    id3[0] = 'I'; id3[1] = 'D'; id3[2] = '3';
-    id3[3] = 0x04; id3[4] = 0x00; id3[5] = 0x00;
-    id3[6] = 0x00; id3[7] = 0x00; id3[8] = 0x00; id3[9] = 63;
-    // PRIV frame header (10 bytes): "PRIV", syncsafe size=53 (0x35), flags=0
-    id3[10] = 'P'; id3[11] = 'R'; id3[12] = 'I'; id3[13] = 'V';
-    id3[14] = 0x00; id3[15] = 0x00; id3[16] = 0x00; id3[17] = 53;
-    id3[18] = 0x00; id3[19] = 0x00;
-    // Owner string (45 bytes incl. NUL terminator)
-    static const char kOwner[] = "com.apple.streaming.transportStreamTimestamp";
-    for (int k = 0; k < 45; k++) {
-        id3[20 + k] = (uint8_t)kOwner[k];
-    }
-    // 8-byte big-endian 33-bit MPEG-2 90kHz PTS
-    uint64_t pts = ((uint64_t)llround(seg.startTime * 90000.0)) & 0x1FFFFFFFFULL;
-    for (int k = 0; k < 8; k++) {
-        id3[65 + k] = (uint8_t)((pts >> (56 - k * 8)) & 0xFF);
-    }
-    [out appendBytes:id3 length:sizeof(id3)];
-
-    // ADTS frames
-    uint8_t profile = 1; // AAC-LC (audioObjectType 2 - 1)
-    uint8_t freqIdx = ps.freqIdx;
-    uint8_t chanCfg = ps.chanCfg;
-    NSUInteger mdatCursor = mdatPayloadStart;
-    uint8_t adts[7];
-
-    for (uint32_t i = 0; i < sampleCount; i++) {
-        uint32_t ssz = sampleSizes[i];
-        if (ssz == 0 || mdatCursor + ssz > mdatEnd) break;
-        uint32_t frameLen = ssz + 7;
-        adts[0] = 0xFF;
-        adts[1] = 0xF1; // MPEG-4, Layer 0, no CRC
-        adts[2] = (uint8_t)(((profile & 0x03) << 6) | ((freqIdx & 0x0F) << 2) | ((chanCfg >> 2) & 0x01));
-        adts[3] = (uint8_t)(((chanCfg & 0x03) << 6) | ((frameLen >> 11) & 0x03));
-        adts[4] = (uint8_t)((frameLen >> 3) & 0xFF);
-        adts[5] = (uint8_t)(((frameLen & 0x07) << 5) | 0x1F);
-        adts[6] = 0xFC;
-        [out appendBytes:adts length:7];
-        [out appendBytes:(b + mdatCursor) length:ssz];
-        mdatCursor += ssz;
-    }
-
-    free(sampleSizes);
-    return out;
+    if (pendingSizes) free(pendingSizes);
+    return (emittedFrames > 0) ? out : nil;
 }
 
 #pragma mark - Fallback Progressive Byte-Range Proxy

@@ -9,6 +9,9 @@
 @property (nonatomic, strong) BCLCollection *collection;
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) NSArray<BCLTrack *> *tracks;
+@property (nonatomic, strong) NSArray<BCLCollection *> *albums;
+@property (nonatomic, strong) NSDictionary<NSString *, NSArray<BCLTrack *> *> *localAlbumTracks;
+@property (nonatomic, assign) BOOL forceArtistLayout;
 @property (nonatomic, strong) UIView *headerView;
 @property (nonatomic, strong) UIImageView *coverView;
 @property (nonatomic, strong) UILabel *headerTitle;
@@ -27,6 +30,8 @@
     if (self) {
         _collection = collection;
         _tracks = @[];
+        _albums = @[];
+        _localAlbumTracks = @{};
         _pageBgColor = [BCLTheme backgroundColor];
         _pagePrimaryText = [BCLTheme textPrimary];
         _pageSecondaryText = [BCLTheme textSecondary];
@@ -49,12 +54,50 @@
     return self;
 }
 
+- (instancetype)initWithLocalArtist:(NSString *)artistName tracks:(NSArray<BCLTrack *> *)tracks {
+    BCLCollection *col = [[BCLCollection alloc] init];
+    col.browseId = @"";
+    col.title = artistName ?: @"";
+    col.subtitle = [NSString stringWithFormat:@"%ld %@", (long)tracks.count, [BCLL10n t:@"songs" es:@"canciones"]];
+    col.artworkURLString = tracks.firstObject.artworkURLString;
+    col.kind = @"artist";
+    self = [self initWithCollection:col];
+    if (self) {
+        _forceArtistLayout = YES;
+        _tracks = tracks ?: @[];
+        NSMutableDictionary<NSString *, NSMutableArray<BCLTrack *> *> *byAlbum = [NSMutableDictionary dictionary];
+        NSMutableArray<NSString *> *albumOrder = [NSMutableArray array];
+        for (BCLTrack *t in _tracks) {
+            NSString *alb = (t.album.length > 0) ? t.album : [BCLL10n t:@"Singles" es:@"Sencillos"];
+            if (!byAlbum[alb]) {
+                byAlbum[alb] = [NSMutableArray array];
+                [albumOrder addObject:alb];
+            }
+            [byAlbum[alb] addObject:t];
+        }
+        NSMutableArray<BCLCollection *> *albCols = [NSMutableArray array];
+        for (NSString *albName in albumOrder) {
+            NSArray<BCLTrack *> *list = byAlbum[albName];
+            BCLCollection *ac = [[BCLCollection alloc] init];
+            ac.browseId = @"";
+            ac.title = albName;
+            ac.subtitle = [NSString stringWithFormat:@"%ld %@", (long)list.count, [BCLL10n t:@"songs" es:@"canciones"]];
+            ac.artworkURLString = list.firstObject.artworkURLString;
+            ac.kind = @"album";
+            [albCols addObject:ac];
+        }
+        _albums = albCols;
+        _localAlbumTracks = byAlbum;
+    }
+    return self;
+}
+
 - (UIStatusBarStyle)preferredStatusBarStyle {
     return self.pageIsDark ? UIStatusBarStyleLightContent : UIStatusBarStyleDefault;
 }
 
 - (BOOL)isArtistPage {
-    return [self.collection.browseId hasPrefix:@"UC"];
+    return self.forceArtistLayout || [self.collection.browseId hasPrefix:@"UC"] || [self.collection.kind isEqualToString:@"artist"];
 }
 
 - (void)viewDidLoad {
@@ -78,11 +121,12 @@
 
     if (self.collection.browseId.length > 0) {
         __weak typeof(self) weakSelf = self;
-        [[BCLInnerTubeClient sharedClient] fetchCollection:self.collection.browseId completion:^(NSString *title, NSString *subtitle, NSString *artwork, NSArray<BCLTrack *> *tracks) {
+        [[BCLInnerTubeClient sharedClient] fetchCollectionDetail:self.collection.browseId completion:^(NSString *title, NSString *subtitle, NSString *artwork, NSArray<BCLTrack *> *tracks, NSArray<BCLCollection *> *collections) {
             if (title.length > 0) weakSelf.headerTitle.text = title;
             if (subtitle.length > 0) weakSelf.headerSubtitle.text = subtitle;
             if (artwork.length > 0) [weakSelf loadArtworkFromURLString:artwork];
             weakSelf.tracks = tracks ?: @[];
+            weakSelf.albums = collections ?: @[];
             [weakSelf.tableView reloadData];
         }];
     }
@@ -258,11 +302,83 @@
     [[BCLAudioPlayer sharedPlayer] playTrack:shuffled.firstObject queue:shuffled startIndex:0];
 }
 
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return (self.albums.count > 0) ? 2 : 1;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (self.albums.count == 0) return nil;
+    if (section == 0) return [BCLL10n t:@"ALBUMS" es:@"ÁLBUMES"];
+    return [BCLL10n t:@"TOP SONGS" es:@"TOP CANCIONES"];
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section {
+    if ([view isKindOfClass:[UITableViewHeaderFooterView class]]) {
+        UITableViewHeaderFooterView *hf = (UITableViewHeaderFooterView *)view;
+        hf.contentView.backgroundColor = self.pageBgColor;
+        hf.textLabel.font = [UIFont boldSystemFontOfSize:12];
+        hf.textLabel.textColor = self.pageSecondaryText;
+    }
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.albums.count > 0 && indexPath.section == 0) return 64;
+    return 52;
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (self.albums.count > 0) {
+        return (section == 0) ? (NSInteger)self.albums.count : (NSInteger)self.tracks.count;
+    }
     return (NSInteger)self.tracks.count;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.albums.count > 0 && indexPath.section == 0) {
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"ArtistAlbumCell"];
+        if (!cell) {
+            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"ArtistAlbumCell"];
+            UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(16, 8, 48, 48)];
+            iv.tag = 501;
+            iv.contentMode = UIViewContentModeScaleAspectFill;
+            iv.clipsToBounds = YES;
+            iv.layer.cornerRadius = 3;
+            [cell.contentView addSubview:iv];
+
+            UILabel *tl = [[UILabel alloc] initWithFrame:CGRectMake(76, 12, tableView.bounds.size.width - 112, 20)];
+            tl.tag = 502;
+            tl.font = [UIFont systemFontOfSize:16];
+            tl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+            [cell.contentView addSubview:tl];
+
+            UILabel *sl = [[UILabel alloc] initWithFrame:CGRectMake(76, 34, tableView.bounds.size.width - 112, 16)];
+            sl.tag = 503;
+            sl.font = [UIFont systemFontOfSize:13];
+            sl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+            [cell.contentView addSubview:sl];
+        }
+        BCLCollection *alb = self.albums[indexPath.row];
+        cell.backgroundColor = [UIColor clearColor];
+        cell.contentView.backgroundColor = [UIColor clearColor];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+
+        UIImageView *iv = (UIImageView *)[cell.contentView viewWithTag:501];
+        UILabel *tl = (UILabel *)[cell.contentView viewWithTag:502];
+        UILabel *sl = (UILabel *)[cell.contentView viewWithTag:503];
+        tl.text = alb.title;
+        tl.textColor = self.pagePrimaryText;
+        sl.text = alb.subtitle;
+        sl.textColor = self.pageSecondaryText;
+        iv.image = [BCLTheme artworkPlaceholder];
+        NSURL *u = [alb artworkURL];
+        if (u) {
+            [[BCLImageLoader sharedLoader] loadURL:u completion:^(UIImage *image) {
+                if (image) iv.image = image;
+            }];
+        }
+        return cell;
+    }
+
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AlbumTrackCell"];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"AlbumTrackCell"];
@@ -283,6 +399,18 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (self.albums.count > 0 && indexPath.section == 0) {
+        BCLCollection *alb = self.albums[indexPath.row];
+        BCLCollectionViewController *vc;
+        if (alb.browseId.length > 0) {
+            vc = [[BCLCollectionViewController alloc] initWithCollection:alb];
+        } else {
+            NSArray<BCLTrack *> *albTracks = self.localAlbumTracks[alb.title] ?: @[];
+            vc = [[BCLCollectionViewController alloc] initWithTitle:alb.title subtitle:self.collection.title tracks:albTracks];
+        }
+        [self.navigationController pushViewController:vc animated:YES];
+        return;
+    }
     [[BCLAudioPlayer sharedPlayer] playTrack:self.tracks[indexPath.row] queue:self.tracks startIndex:indexPath.row];
     [tableView reloadData];
 }
