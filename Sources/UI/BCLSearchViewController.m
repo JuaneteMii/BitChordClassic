@@ -62,7 +62,7 @@
 
 - (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar {
     [searchBar resignFirstResponder];
-    NSString *q = [searchBar.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlinesCharacterSet]];
+    NSString *q = [searchBar.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (q.length == 0) return;
 
     [[BCLInnerTubeClient sharedClient] search:q completion:^(NSArray<BCLTrack *> *tracks, NSArray<BCLCollection *> *collections) {

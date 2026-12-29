@@ -47,7 +47,7 @@
             id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
             NSArray *results = [json isKindOfClass:[NSDictionary class]] ? json[@"data"][@"results"] : nil;
             if ([results isKindOfClass:[NSArray class]]) {
-                NSString *normTitle = [[track.title lowercaseString] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlinesCharacterSet]];
+                NSString *normTitle = [[track.title lowercaseString] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
                 for (NSDictionary *item in results) {
                     if (![item isKindOfClass:[NSDictionary class]]) continue;
                     NSString *name = [[item[@"name"] description] lowercaseString] ?: @"";
