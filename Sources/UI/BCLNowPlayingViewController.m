@@ -8,38 +8,44 @@
 #import <MediaPlayer/MediaPlayer.h>
 
 @interface BCLNowPlayingViewController ()
-@property (nonatomic, strong) UIButton *dismissButton;
+@property (nonatomic, strong) UIView *tintBackdrop;
+@property (nonatomic, strong) UIVisualEffectView *blurView;
 @property (nonatomic, strong) UIImageView *artworkView;
+@property (nonatomic, strong) UIButton *dismissButton;
 @property (nonatomic, strong) UISlider *scrubber;
 @property (nonatomic, strong) UILabel *elapsedLabel;
 @property (nonatomic, strong) UILabel *remainingLabel;
 @property (nonatomic, strong) UILabel *qualityLabel;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *artistLabel;
+@property (nonatomic, strong) UIButton *favButton;
 @property (nonatomic, strong) UIButton *prevButton;
 @property (nonatomic, strong) UIButton *playPauseButton;
 @property (nonatomic, strong) UIButton *nextButton;
+@property (nonatomic, strong) UIButton *queueButton;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) MPVolumeView *volumeView;
-@property (nonatomic, strong) UIButton *favButton;
 @property (nonatomic, strong) UIButton *lyricsButton;
 @property (nonatomic, strong) UIButton *shuffleButton;
 @property (nonatomic, strong) UIButton *repeatButton;
 @property (nonatomic, strong) UIButton *moreButton;
 @property (nonatomic, assign) BOOL isScrubbing;
 @property (nonatomic, copy, nullable) NSString *lastTrackId;
+@property (nonatomic, strong) UIColor *controlsPrimary;
+@property (nonatomic, strong) UIColor *controlsSecondary;
 @end
 
 @implementation BCLNowPlayingViewController
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
-    return [BCLTheme isDark] ? UIStatusBarStyleLightContent : UIStatusBarStyleDefault;
+    return UIStatusBarStyleLightContent;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    self.controlsPrimary = [UIColor colorWithWhite:0.08 alpha:1.0];
+    self.controlsSecondary = [UIColor colorWithWhite:0.35 alpha:1.0];
     [self setupUI];
-    [self applyTheme];
     [self refreshState];
     [self refreshTime];
 
@@ -48,177 +54,194 @@
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshState) name:BCLLibraryDidChangeNotification object:nil];
 }
 
+- (UIImage *)thinPinkThumbImage {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(4, 14), NO, [UIScreen mainScreen].scale);
+    [[BCLTheme accentColor] setFill];
+    UIRectFill(CGRectMake(0.5, 0, 3, 14));
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return img;
+}
+
 - (void)setupUI {
-    self.dismissButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.dismissButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.dismissButton setImage:[BCLTheme icon:BCLIconChevronDown size:28] forState:UIControlStateNormal];
-    [self.dismissButton addTarget:self action:@selector(handleDismiss) forControlEvents:UIControlEventTouchUpInside];
+    CGFloat w = [UIScreen mainScreen].bounds.size.width;
+    CGFloat h = [UIScreen mainScreen].bounds.size.height;
+    // Full-bleed edge-to-edge square cover art on top (iOS 8.4.1 Apple Music signature look!)
+    CGFloat artSide = MIN(w, MAX(210, h - 256));
 
-    self.artworkView = [[UIImageView alloc] initWithImage:[BCLTheme artworkPlaceholder]];
-    self.artworkView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.view.backgroundColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+
+    // Color-tinted frosted backdrop for lower half (matching Ray of Light / Ariana screenshots)
+    self.tintBackdrop = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.tintBackdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.tintBackdrop.backgroundColor = [UIColor colorWithWhite:0.86 alpha:1.0];
+    [self.view addSubview:self.tintBackdrop];
+
+    UIBlurEffect *blur = [UIBlurEffect effectWithStyle:[BCLTheme isDark] ? UIBlurEffectStyleDark : UIBlurEffectStyleExtraLight];
+    self.blurView = [[UIVisualEffectView alloc] initWithEffect:blur];
+    self.blurView.frame = self.view.bounds;
+    self.blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.blurView.alpha = 0.72;
+    [self.view addSubview:self.blurView];
+
+    self.artworkView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, w, artSide)];
     self.artworkView.contentMode = UIViewContentModeScaleAspectFill;
-    self.artworkView.layer.cornerRadius = 8;
     self.artworkView.clipsToBounds = YES;
+    self.artworkView.image = [BCLTheme artworkPlaceholder];
+    [self.view addSubview:self.artworkView];
 
-    self.scrubber = [[UISlider alloc] init];
-    self.scrubber.translatesAutoresizingMaskIntoConstraints = NO;
+    // Circular translucent down-chevron in top-left corner (exact iOS 8.4.1 position)
+    self.dismissButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.dismissButton.frame = CGRectMake(12, 26, 28, 28);
+    self.dismissButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.65];
+    self.dismissButton.layer.cornerRadius = 14;
+    self.dismissButton.tintColor = [UIColor colorWithWhite:0.1 alpha:1.0];
+    [self.dismissButton setImage:[BCLTheme icon:BCLIconChevronDown size:15] forState:UIControlStateNormal];
+    [self.dismissButton addTarget:self action:@selector(handleDismiss) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.dismissButton];
+
+    // Edge-to-edge thin scrubber right along the bottom edge of the artwork
+    self.scrubber = [[UISlider alloc] initWithFrame:CGRectMake(0, artSide - 12, w, 24)];
     self.scrubber.minimumTrackTintColor = [BCLTheme accentColor];
+    self.scrubber.maximumTrackTintColor = [UIColor colorWithWhite:0.5 alpha:0.35];
+    [self.scrubber setThumbImage:[self thinPinkThumbImage] forState:UIControlStateNormal];
     [self.scrubber addTarget:self action:@selector(scrubDown) forControlEvents:UIControlEventTouchDown];
     [self.scrubber addTarget:self action:@selector(scrubChanged) forControlEvents:UIControlEventValueChanged];
     [self.scrubber addTarget:self action:@selector(scrubUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    [self.view addSubview:self.scrubber];
 
-    self.elapsedLabel = [[UILabel alloc] init];
-    self.elapsedLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    CGFloat timeY = artSide + 10;
+    self.elapsedLabel = [[UILabel alloc] initWithFrame:CGRectMake(12, timeY, 48, 16)];
     self.elapsedLabel.font = [UIFont systemFontOfSize:11];
     self.elapsedLabel.text = @"0:00";
+    [self.view addSubview:self.elapsedLabel];
 
-    self.qualityLabel = [[UILabel alloc] init];
-    self.qualityLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.qualityLabel = [[UILabel alloc] initWithFrame:CGRectMake(64, timeY, w - 128, 16)];
     self.qualityLabel.font = [UIFont boldSystemFontOfSize:10];
     self.qualityLabel.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:self.qualityLabel];
 
-    self.remainingLabel = [[UILabel alloc] init];
-    self.remainingLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.remainingLabel = [[UILabel alloc] initWithFrame:CGRectMake(w - 60, timeY, 48, 16)];
     self.remainingLabel.font = [UIFont systemFontOfSize:11];
     self.remainingLabel.textAlignment = NSTextAlignmentRight;
     self.remainingLabel.text = @"-0:00";
+    [self.view addSubview:self.remainingLabel];
 
-    self.titleLabel = [[UILabel alloc] init];
-    self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.titleLabel.font = [UIFont boldSystemFontOfSize:19];
+    CGFloat lowerTop = timeY + 20;
+    CGFloat lowerH = h - lowerTop;
+
+    // Title & Artist centered
+    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, lowerTop + lowerH * 0.02, w - 32, 24)];
+    self.titleLabel.font = [UIFont boldSystemFontOfSize:18];
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:self.titleLabel];
 
-    self.artistLabel = [[UILabel alloc] init];
-    self.artistLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.artistLabel.font = [UIFont systemFontOfSize:16];
-    self.artistLabel.textColor = [BCLTheme accentColor];
+    self.artistLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, CGRectGetMaxY(self.titleLabel.frame) + 2, w - 32, 20)];
+    self.artistLabel.font = [UIFont systemFontOfSize:14];
     self.artistLabel.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:self.artistLabel];
+
+    // 5-icon iOS 8.4.1 transport row: [♡] [⏮] [▶/❚❚] [⏭] [☰]
+    CGFloat transportY = lowerTop + lowerH * 0.36;
+    self.favButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.favButton.frame = CGRectMake(14, transportY - 18, 36, 36);
+    [self.favButton addTarget:self action:@selector(handleFavorite) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.favButton];
 
     self.prevButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.prevButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.prevButton setImage:[BCLTheme icon:BCLIconPrevious size:30] forState:UIControlStateNormal];
+    self.prevButton.frame = CGRectMake(w * 0.25 - 22, transportY - 22, 44, 44);
+    [self.prevButton setImage:[BCLTheme icon:BCLIconPrevious size:28] forState:UIControlStateNormal];
     [self.prevButton addTarget:self action:@selector(handlePrev) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.prevButton];
 
     self.playPauseButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.playPauseButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.playPauseButton setImage:[BCLTheme icon:BCLIconPlay size:40] forState:UIControlStateNormal];
+    self.playPauseButton.frame = CGRectMake(w * 0.5 - 26, transportY - 26, 52, 52);
+    [self.playPauseButton setImage:[BCLTheme icon:BCLIconPlay size:34] forState:UIControlStateNormal];
     [self.playPauseButton addTarget:self action:@selector(handlePlayPause) forControlEvents:UIControlEventTouchUpInside];
-
-    self.nextButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.nextButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.nextButton setImage:[BCLTheme icon:BCLIconNext size:30] forState:UIControlStateNormal];
-    [self.nextButton addTarget:self action:@selector(handleNext) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.playPauseButton];
 
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
-    self.spinner.translatesAutoresizingMaskIntoConstraints = NO;
+    self.spinner.center = self.playPauseButton.center;
     self.spinner.hidesWhenStopped = YES;
+    [self.view addSubview:self.spinner];
 
-    self.volumeView = [[MPVolumeView alloc] init];
-    self.volumeView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.nextButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.nextButton.frame = CGRectMake(w * 0.75 - 22, transportY - 22, 44, 44);
+    [self.nextButton setImage:[BCLTheme icon:BCLIconNext size:28] forState:UIControlStateNormal];
+    [self.nextButton addTarget:self action:@selector(handleNext) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.nextButton];
+
+    self.queueButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.queueButton.frame = CGRectMake(w - 50, transportY - 18, 36, 36);
+    [self.queueButton setImage:[BCLTheme icon:BCLIconQueue size:20] forState:UIControlStateNormal];
+    [self.queueButton addTarget:self action:@selector(handleQueue) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.queueButton];
+
+    // Volume slider + AirPlay
+    CGFloat volY = lowerTop + lowerH * 0.62;
+    self.volumeView = [[MPVolumeView alloc] initWithFrame:CGRectMake(24, volY, w - 48, 28)];
     self.volumeView.tintColor = [BCLTheme accentColor];
+    [self.view addSubview:self.volumeView];
 
-    self.favButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.favButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.favButton addTarget:self action:@selector(handleFavorite) forControlEvents:UIControlEventTouchUpInside];
+    // Bottom 4-icon bar: [Lyrics] [Shuffle] [Repeat] [More]
+    CGFloat botY = h - 42;
+    CGFloat seg = w / 4.0;
+    self.lyricsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.lyricsButton.frame = CGRectMake(seg * 0.5 - 20, botY, 40, 34);
+    [self.lyricsButton setImage:[BCLTheme icon:BCLIconLyrics size:20] forState:UIControlStateNormal];
+    [self.lyricsButton addTarget:self action:@selector(handleLyrics) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.lyricsButton];
 
     self.shuffleButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.shuffleButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.shuffleButton setImage:[BCLTheme icon:BCLIconShuffle size:22] forState:UIControlStateNormal];
+    self.shuffleButton.frame = CGRectMake(seg * 1.5 - 20, botY, 40, 34);
+    [self.shuffleButton setImage:[BCLTheme icon:BCLIconShuffle size:20] forState:UIControlStateNormal];
     [self.shuffleButton addTarget:self action:@selector(handleShuffle) forControlEvents:UIControlEventTouchUpInside];
-
-    self.lyricsButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.lyricsButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.lyricsButton setImage:[BCLTheme icon:BCLIconLyrics size:22] forState:UIControlStateNormal];
-    [self.lyricsButton addTarget:self action:@selector(handleLyrics) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.shuffleButton];
 
     self.repeatButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.repeatButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.repeatButton setImage:[BCLTheme icon:BCLIconRepeat size:22] forState:UIControlStateNormal];
+    self.repeatButton.frame = CGRectMake(seg * 2.5 - 20, botY, 40, 34);
+    [self.repeatButton setImage:[BCLTheme icon:BCLIconRepeat size:20] forState:UIControlStateNormal];
     [self.repeatButton addTarget:self action:@selector(handleRepeat) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.repeatButton];
 
     self.moreButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.moreButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.moreButton setImage:[BCLTheme icon:BCLIconMore size:22] forState:UIControlStateNormal];
+    self.moreButton.frame = CGRectMake(seg * 3.5 - 20, botY, 40, 34);
+    [self.moreButton setImage:[BCLTheme icon:BCLIconMore size:20] forState:UIControlStateNormal];
     [self.moreButton addTarget:self action:@selector(handleMore) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.moreButton];
 
-    NSArray *allViews = @[self.dismissButton, self.artworkView, self.scrubber, self.elapsedLabel, self.qualityLabel,
-                          self.remainingLabel, self.titleLabel, self.artistLabel, self.prevButton, self.playPauseButton,
-                          self.nextButton, self.spinner, self.volumeView, self.favButton, self.shuffleButton,
-                          self.lyricsButton, self.repeatButton, self.moreButton];
-    for (UIView *sub in allViews) [self.view addSubview:sub];
-
-    CGFloat h = [UIScreen mainScreen].bounds.size.height;
-    CGFloat w = [UIScreen mainScreen].bounds.size.width;
-    CGFloat artSide = MIN(w - 56, MAX(170, h * 0.38));
-
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.dismissButton attribute:NSLayoutAttributeTop relatedBy:NSLayoutRelationEqual toItem:self.view attribute:NSLayoutAttributeTop multiplier:1 constant:24]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.dismissButton attribute:NSLayoutAttributeCenterX relatedBy:NSLayoutRelationEqual toItem:self.view attribute:NSLayoutAttributeCenterX multiplier:1 constant:0]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.dismissButton attribute:NSLayoutAttributeWidth relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:44]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.dismissButton attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:28]];
-
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.artworkView attribute:NSLayoutAttributeTop relatedBy:NSLayoutRelationEqual toItem:self.dismissButton attribute:NSLayoutAttributeBottom multiplier:1 constant:8]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.artworkView attribute:NSLayoutAttributeCenterX relatedBy:NSLayoutRelationEqual toItem:self.view attribute:NSLayoutAttributeCenterX multiplier:1 constant:0]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.artworkView attribute:NSLayoutAttributeWidth relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:artSide]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.artworkView attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:artSide]];
-
-    NSDictionary *v = @{
-        @"art": self.artworkView, @"scrub": self.scrubber, @"el": self.elapsedLabel, @"q": self.qualityLabel, @"rem": self.remainingLabel,
-        @"t": self.titleLabel, @"a": self.artistLabel, @"prev": self.prevButton, @"play": self.playPauseButton, @"next": self.nextButton,
-        @"vol": self.volumeView, @"fav": self.favButton, @"shuf": self.shuffleButton, @"lyr": self.lyricsButton, @"rep": self.repeatButton, @"more": self.moreButton
-    };
-
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-24-[scrub]-24-|" options:0 metrics:nil views:v]];
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:[art]-14-[scrub]-2-[el]" options:0 metrics:nil views:v]];
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-24-[el(44)]-[q]-[rem(44)]-24-|" options:NSLayoutFormatAlignAllCenterY metrics:nil views:v]];
-
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-20-[t]-20-|" options:0 metrics:nil views:v]];
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-20-[a]-20-|" options:0 metrics:nil views:v]];
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:[el]-12-[t]-2-[a]" options:0 metrics:nil views:v]];
-
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.playPauseButton attribute:NSLayoutAttributeCenterX relatedBy:NSLayoutRelationEqual toItem:self.view attribute:NSLayoutAttributeCenterX multiplier:1 constant:0]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.playPauseButton attribute:NSLayoutAttributeTop relatedBy:NSLayoutRelationEqual toItem:self.artistLabel attribute:NSLayoutAttributeBottom multiplier:1 constant:(h < 520 ? 12 : 22)]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.playPauseButton attribute:NSLayoutAttributeWidth relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:54]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.playPauseButton attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:54]];
-
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.prevButton attribute:NSLayoutAttributeTrailing relatedBy:NSLayoutRelationEqual toItem:self.playPauseButton attribute:NSLayoutAttributeLeading multiplier:1 constant:-34]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.prevButton attribute:NSLayoutAttributeCenterY relatedBy:NSLayoutRelationEqual toItem:self.playPauseButton attribute:NSLayoutAttributeCenterY multiplier:1 constant:0]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.prevButton attribute:NSLayoutAttributeWidth relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:44]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.prevButton attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:44]];
-
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.nextButton attribute:NSLayoutAttributeLeading relatedBy:NSLayoutRelationEqual toItem:self.playPauseButton attribute:NSLayoutAttributeTrailing multiplier:1 constant:34]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.nextButton attribute:NSLayoutAttributeCenterY relatedBy:NSLayoutRelationEqual toItem:self.playPauseButton attribute:NSLayoutAttributeCenterY multiplier:1 constant:0]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.nextButton attribute:NSLayoutAttributeWidth relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:44]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.nextButton attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:44]];
-
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.spinner attribute:NSLayoutAttributeCenterX relatedBy:NSLayoutRelationEqual toItem:self.playPauseButton attribute:NSLayoutAttributeCenterX multiplier:1 constant:0]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.spinner attribute:NSLayoutAttributeCenterY relatedBy:NSLayoutRelationEqual toItem:self.playPauseButton attribute:NSLayoutAttributeCenterY multiplier:1 constant:0]];
-
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-24-[vol]-24-|" options:0 metrics:nil views:v]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.volumeView attribute:NSLayoutAttributeTop relatedBy:NSLayoutRelationEqual toItem:self.playPauseButton attribute:NSLayoutAttributeBottom multiplier:1 constant:(h < 520 ? 10 : 18)]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.volumeView attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:28]];
-
-    // Bottom 5-icon bar
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-20-[fav(36)]-(>=8)-[shuf(36)]-(>=8)-[lyr(36)]-(>=8)-[rep(36)]-(>=8)-[more(36)]-20-|" options:NSLayoutFormatAlignAllCenterY metrics:nil views:v]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.lyricsButton attribute:NSLayoutAttributeCenterX relatedBy:NSLayoutRelationEqual toItem:self.view attribute:NSLayoutAttributeCenterX multiplier:1 constant:0]];
-    [self.view addConstraint:[NSLayoutConstraint constraintWithItem:self.lyricsButton attribute:NSLayoutAttributeBottom relatedBy:NSLayoutRelationEqual toItem:self.view attribute:NSLayoutAttributeBottom multiplier:1 constant:-18]];
-    for (UIButton *b in @[self.favButton, self.shuffleButton, self.lyricsButton, self.repeatButton, self.moreButton]) {
-        [self.view addConstraint:[NSLayoutConstraint constraintWithItem:b attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:36]];
-    }
+    [self applyColors];
 }
 
-- (void)applyTheme {
-    self.view.backgroundColor = [BCLTheme backgroundColor];
-    self.dismissButton.tintColor = [BCLTheme textSecondary];
-    self.titleLabel.textColor = [BCLTheme textPrimary];
-    self.elapsedLabel.textColor = [BCLTheme textSecondary];
-    self.remainingLabel.textColor = [BCLTheme textSecondary];
-    self.qualityLabel.textColor = [BCLTheme textSecondary];
-    self.prevButton.tintColor = [BCLTheme textPrimary];
-    self.playPauseButton.tintColor = [BCLTheme textPrimary];
-    self.nextButton.tintColor = [BCLTheme textPrimary];
-    self.lyricsButton.tintColor = [BCLTheme accentColor];
-    self.moreButton.tintColor = [BCLTheme accentColor];
-    self.spinner.activityIndicatorViewStyle = [BCLTheme isDark] ? UIActivityIndicatorViewStyleWhite : UIActivityIndicatorViewStyleGray;
+- (void)applyColors {
+    self.titleLabel.textColor = self.controlsPrimary;
+    self.artistLabel.textColor = self.controlsSecondary;
+    self.elapsedLabel.textColor = self.controlsSecondary;
+    self.remainingLabel.textColor = self.controlsSecondary;
+    self.qualityLabel.textColor = self.controlsSecondary;
+    self.prevButton.tintColor = self.controlsPrimary;
+    self.playPauseButton.tintColor = self.controlsPrimary;
+    self.nextButton.tintColor = self.controlsPrimary;
+    self.queueButton.tintColor = self.controlsPrimary;
+    self.lyricsButton.tintColor = self.controlsPrimary;
+    self.moreButton.tintColor = self.controlsPrimary;
+}
+
+- (void)applyCoverArtTint:(UIImage *)image {
+    UIColor *bg = nil, *primary = nil, *secondary = nil;
+    BOOL isDark = NO;
+    [BCLTheme extractPaletteFromImage:image background:&bg primary:&primary secondary:&secondary isDark:&isDark];
+    if ([BCLTheme isDark]) {
+        self.controlsPrimary = [UIColor whiteColor];
+        self.controlsSecondary = [UIColor colorWithWhite:1.0 alpha:0.65];
+    } else {
+        self.controlsPrimary = [UIColor colorWithWhite:0.08 alpha:1.0];
+        self.controlsSecondary = [UIColor colorWithWhite:0.28 alpha:1.0];
+    }
+    [UIView animateWithDuration:0.25 animations:^{
+        self.tintBackdrop.backgroundColor = bg;
+        [self applyColors];
+    }];
 }
 
 - (void)refreshState {
@@ -227,7 +250,9 @@
     if (!track) return;
 
     self.titleLabel.text = track.title;
-    self.artistLabel.text = track.artist;
+    self.artistLabel.text = (track.album.length > 0)
+        ? [NSString stringWithFormat:@"%@ — %@", track.artist, track.album]
+        : track.artist;
     self.qualityLabel.text = pm.activeQualityLabel;
 
     if (pm.isLoading) {
@@ -236,22 +261,24 @@
     } else {
         [self.spinner stopAnimating];
         self.playPauseButton.hidden = NO;
-        [self.playPauseButton setImage:[BCLTheme icon:(pm.isPlaying ? BCLIconPause : BCLIconPlay) size:40] forState:UIControlStateNormal];
+        [self.playPauseButton setImage:[BCLTheme icon:(pm.isPlaying ? BCLIconPause : BCLIconPlay) size:34] forState:UIControlStateNormal];
     }
 
     BOOL liked = [[BCLStore sharedStore] isFavorite:track];
-    [self.favButton setImage:[BCLTheme icon:(liked ? BCLIconHeartFilled : BCLIconHeart) size:22] forState:UIControlStateNormal];
-    self.favButton.tintColor = [BCLTheme accentColor];
+    [self.favButton setImage:[BCLTheme icon:(liked ? BCLIconHeartFilled : BCLIconHeart) size:20] forState:UIControlStateNormal];
+    self.favButton.tintColor = liked ? [BCLTheme accentColor] : self.controlsPrimary;
 
-    self.shuffleButton.tintColor = pm.isShuffleEnabled ? [BCLTheme accentColor] : [BCLTheme textSecondary];
-    self.repeatButton.tintColor = (pm.repeatMode != BCLRepeatModeOff) ? [BCLTheme accentColor] : [BCLTheme textSecondary];
+    self.shuffleButton.tintColor = pm.isShuffleEnabled ? [BCLTheme accentColor] : self.controlsPrimary;
+    self.repeatButton.tintColor = (pm.repeatMode != BCLRepeatModeOff) ? [BCLTheme accentColor] : self.controlsPrimary;
 
     if (![self.lastTrackId isEqualToString:track.trackId]) {
         self.lastTrackId = track.trackId;
         self.artworkView.image = [BCLTheme artworkPlaceholder];
+        __weak typeof(self) weakSelf = self;
         [[BCLImageLoader sharedLoader] loadURL:track.highResArtworkURL completion:^(UIImage *image) {
-            if (image && [self.lastTrackId isEqualToString:track.trackId]) {
-                self.artworkView.image = image;
+            if (image && [weakSelf.lastTrackId isEqualToString:track.trackId]) {
+                weakSelf.artworkView.image = image;
+                [weakSelf applyCoverArtTint:image];
             }
         }];
     }
@@ -283,6 +310,25 @@
     if (t) [[BCLStore sharedStore] toggleFavorite:t];
 }
 
+- (void)handleQueue {
+    NSArray<BCLTrack *> *q = [BCLAudioPlayer sharedPlayer].queue;
+    NSMutableString *msg = [NSMutableString string];
+    NSInteger idx = [BCLAudioPlayer sharedPlayer].currentIndex;
+    NSInteger count = 0;
+    for (NSInteger i = idx + 1; i < (NSInteger)q.count && count < 12; i++, count++) {
+        BCLTrack *t = q[i];
+        [msg appendFormat:@"%ld. %@ — %@\n", (long)(count + 1), t.title, t.artist];
+    }
+    if (msg.length == 0) {
+        [msg appendString:[BCLL10n t:@"Up Next: 0 songs" es:@"A continuación: 0 canciones"]];
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[BCLL10n t:@"Up Next" es:@"A continuación"]
+                                                                   message:msg
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)scrubDown { self.isScrubbing = YES; }
 - (void)scrubChanged {
     double target = self.scrubber.value * [BCLAudioPlayer sharedPlayer].duration;
@@ -304,7 +350,7 @@
         }
         NSString *body = text.length > 0 ? text : [BCLL10n t:@"No lyrics found for this song." es:@"No se encontraron letras para esta canción."];
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:track.title message:body preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:[BCLL10n t:@"Done" es:@"Listo"] style:UIAlertActionStyleDefault handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
     }];
 }

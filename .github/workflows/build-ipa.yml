@@ -47,6 +47,7 @@ jobs:
           test -d "$APP_DIR"
           cp Resources/Info.plist "$APP_DIR/Info.plist"
           cp Resources/*.png "$APP_DIR/"
+          ldid -H sha1 -SResources/entitlements.plist "$APP_DIR/BitChordClassic" || ldid -SResources/entitlements.plist "$APP_DIR/BitChordClassic"
           file "$APP_DIR/BitChordClassic"
 
       - name: Package unsigned IPA (AppSync / Legacy iOS Kit / Sideloadly)

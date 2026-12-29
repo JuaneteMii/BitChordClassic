@@ -64,12 +64,19 @@
 }
 
 + (UIImage *)icon:(BCLIcon)icon size:(CGFloat)s {
+    return [self icon:icon size:s selected:NO];
+}
+
++ (UIImage *)icon:(BCLIcon)icon size:(CGFloat)s selected:(BOOL)selected {
     NSString *assetName = nil;
     switch (icon) {
-        case BCLIconForYou:      assetName = @"ios8_tab_foryou"; break;
-        case BCLIconExplore:     assetName = @"ios8_tab_explore"; break;
-        case BCLIconLibrary:     assetName = @"ios8_tab_library"; break;
-        case BCLIconSettings:    assetName = @"ios8_tab_settings"; break;
+        case BCLIconForYou:      assetName = selected ? @"ios8_tab_foryou_sel" : @"ios8_tab_foryou"; break;
+        case BCLIconExplore:     assetName = selected ? @"ios8_tab_explore_sel" : @"ios8_tab_explore"; break;
+        case BCLIconLibrary:     assetName = selected ? @"ios8_tab_library_sel" : @"ios8_tab_library"; break;
+        case BCLIconPlaylists:   assetName = selected ? @"ios8_tab_playlists_sel" : @"ios8_tab_playlists"; break;
+        case BCLIconRadio:
+        case BCLIconSettings:    assetName = selected ? @"ios8_tab_radio_sel" : @"ios8_tab_radio"; break;
+        case BCLIconSearch:      assetName = @"ios8_search"; break;
         case BCLIconPlay:        assetName = @"ios8_play"; break;
         case BCLIconPause:       assetName = @"ios8_pause"; break;
         case BCLIconNext:        assetName = @"ios8_next"; break;
@@ -81,6 +88,8 @@
         case BCLIconMore:        assetName = @"ios8_more"; break;
         case BCLIconChevronDown: assetName = @"ios8_chevron"; break;
         case BCLIconQueue:       assetName = @"ios8_queue"; break;
+        case BCLIconAirPlay:     assetName = @"ios8_airplay"; break;
+        case BCLIconShare:       assetName = @"ios8_share"; break;
         default: break;
     }
     if (assetName) {
@@ -276,11 +285,101 @@
             [p stroke];
             break;
         }
+        default:
+            break;
     }
 
     UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
++ (UIImage *)profileIconWithSize:(CGFloat)s {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(s, s), NO, [UIScreen mainScreen].scale);
+    [[self accentColor] setStroke];
+    [[self accentColor] setFill];
+    UIBezierPath *circle = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(CGRectMake(0, 0, s, s), 1.2, 1.2)];
+    circle.lineWidth = 1.4;
+    [circle stroke];
+    [circle addClip];
+    UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(s * 0.34, s * 0.20, s * 0.32, s * 0.34)];
+    [head fill];
+    UIBezierPath *body = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(s * 0.16, s * 0.58, s * 0.68, s * 0.54)];
+    [body fill];
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+
++ (void)extractPaletteFromImage:(nullable UIImage *)image
+                     background:(UIColor * _Nonnull * _Nonnull)bgOut
+                        primary:(UIColor * _Nonnull * _Nonnull)primaryOut
+                      secondary:(UIColor * _Nonnull * _Nonnull)secondaryOut
+                         isDark:(BOOL * _Nullable)isDarkOut {
+    if (!image || !image.CGImage) {
+        *bgOut = [self backgroundColor];
+        *primaryOut = [self textPrimary];
+        *secondaryOut = [self textSecondary];
+        if (isDarkOut) *isDarkOut = [self isDark];
+        return;
+    }
+    const int dim = 16;
+    uint8_t rgba[dim * dim * 4];
+    memset(rgba, 0, sizeof(rgba));
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(rgba, dim, dim, 8, dim * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(cs);
+    if (!ctx) {
+        *bgOut = [self backgroundColor];
+        *primaryOut = [self textPrimary];
+        *secondaryOut = [self textSecondary];
+        if (isDarkOut) *isDarkOut = [self isDark];
+        return;
+    }
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationLow);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, dim, dim), image.CGImage);
+    CGContextRelease(ctx);
+
+    // Sample border + overall pixels (weighted toward edges like iTunes / Apple Music iOS 8)
+    double sumR = 0, sumG = 0, sumB = 0, weight = 0;
+    for (int y = 0; y < dim; y++) {
+        for (int x = 0; x < dim; x++) {
+            int idx = (y * dim + x) * 4;
+            double r = rgba[idx] / 255.0;
+            double g = rgba[idx + 1] / 255.0;
+            double b = rgba[idx + 2] / 255.0;
+            BOOL isBorder = (x <= 1 || y <= 1 || x >= dim - 2 || y >= dim - 2);
+            double w = isBorder ? 2.5 : 1.0;
+            sumR += r * w;
+            sumG += g * w;
+            sumB += b * w;
+            weight += w;
+        }
+    }
+    double r = (weight > 0) ? (sumR / weight) : 0.95;
+    double g = (weight > 0) ? (sumG / weight) : 0.95;
+    double b = (weight > 0) ? (sumB / weight) : 0.95;
+
+    // Gentle saturation boost so colors feel rich like Apple Music iOS 8.4 (Ray of Light / American Beauty)
+    UIColor *rawColor = [UIColor colorWithRed:r green:g blue:b alpha:1.0];
+    CGFloat hue = 0, sat = 0, bri = 0, alp = 1;
+    [rawColor getHue:&hue saturation:&sat brightness:&bri alpha:&alp];
+    if (sat > 0.08) {
+        sat = MIN(0.72, sat * 1.15);
+    }
+    // Avoid near-pure-black or blown-out white
+    bri = MAX(0.14, MIN(0.92, bri));
+    UIColor *bg = [UIColor colorWithHue:hue saturation:sat brightness:bri alpha:1.0];
+
+    CGFloat br = 0, bgc = 0, bb = 0, ba = 1;
+    [bg getRed:&br green:&bgc blue:&bb alpha:&ba];
+    double lum = 0.299 * br + 0.587 * bgc + 0.114 * bb;
+    BOOL darkBg = (lum < 0.52);
+
+    *bgOut = bg;
+    *primaryOut = darkBg ? [UIColor whiteColor] : [UIColor colorWithWhite:0.06 alpha:1.0];
+    *secondaryOut = darkBg ? [UIColor colorWithWhite:1.0 alpha:0.72] : [UIColor colorWithWhite:0.0 alpha:0.62];
+    if (isDarkOut) *isDarkOut = darkBg;
 }
 
 @end
