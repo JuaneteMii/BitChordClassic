@@ -25,7 +25,7 @@
         _memoryCache.totalCostLimit = 14 * 1024 * 1024;
 
         NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-        cfg.urlCache = nil;
+        cfg.URLCache = nil;
         cfg.timeoutIntervalForRequest = 12;
         _session = [NSURLSession sessionWithConfiguration:cfg];
     }
@@ -47,7 +47,7 @@
     NSURLSessionDataTask *task = [self.session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         UIImage *img = (data.length > 0) ? [UIImage imageWithData:data] : nil;
         if (img) {
-            [self.memoryCache setObject:img forKey:key cost:data.count];
+            [self.memoryCache setObject:img forKey:key cost:data.length];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(img);

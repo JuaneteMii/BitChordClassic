@@ -23,11 +23,11 @@
 
         self.titleLbl = [[UILabel alloc] init];
         self.titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
-        self.titleLbl.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+        self.titleLbl.font = [UIFont boldSystemFontOfSize:15];
 
         self.subLbl = [[UILabel alloc] init];
         self.subLbl.translatesAutoresizingMaskIntoConstraints = NO;
-        self.subLbl.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+        self.subLbl.font = [UIFont systemFontOfSize:13];
 
         [self.contentView addSubview:self.artView];
         [self.contentView addSubview:self.titleLbl];

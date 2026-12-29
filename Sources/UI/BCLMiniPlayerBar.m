@@ -45,11 +45,11 @@
 
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    self.titleLabel.font = [UIFont boldSystemFontOfSize:14];
 
     self.artistLabel = [[UILabel alloc] init];
     self.artistLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.artistLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
+    self.artistLabel.font = [UIFont systemFontOfSize:12];
 
     self.playPauseButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.playPauseButton.translatesAutoresizingMaskIntoConstraints = NO;

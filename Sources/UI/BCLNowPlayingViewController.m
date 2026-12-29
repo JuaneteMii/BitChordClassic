@@ -74,7 +74,7 @@
 
     self.qualityLabel = [[UILabel alloc] init];
     self.qualityLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.qualityLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightBold];
+    self.qualityLabel.font = [UIFont boldSystemFontOfSize:10];
     self.qualityLabel.textAlignment = NSTextAlignmentCenter;
 
     self.remainingLabel = [[UILabel alloc] init];
@@ -85,12 +85,12 @@
 
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.titleLabel.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBold];
+    self.titleLabel.font = [UIFont boldSystemFontOfSize:19];
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
 
     self.artistLabel = [[UILabel alloc] init];
     self.artistLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.artistLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightRegular];
+    self.artistLabel.font = [UIFont systemFontOfSize:16];
     self.artistLabel.textColor = [BCLTheme accentColor];
     self.artistLabel.textAlignment = NSTextAlignmentCenter;
 
