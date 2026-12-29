@@ -3,9 +3,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-extern NSNotificationName const BCLPlayerStateDidChangeNotification;
-extern NSNotificationName const BCLPlayerTimeDidUpdateNotification;
-extern NSNotificationName const BCLPlayerErrorNotification;
+extern NSString * const BCLPlayerStateDidChangeNotification;
+extern NSString * const BCLPlayerTimeDidUpdateNotification;
+extern NSString * const BCLPlayerErrorNotification;
 
 typedef NS_ENUM(NSInteger, BCLRepeatMode) {
     BCLRepeatModeOff = 0,

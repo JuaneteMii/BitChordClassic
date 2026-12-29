@@ -3,8 +3,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-extern NSNotificationName const BCLLibraryDidChangeNotification;
-extern NSNotificationName const BCLThemeDidChangeNotification;
+extern NSString * const BCLLibraryDidChangeNotification;
+extern NSString * const BCLThemeDidChangeNotification;
 
 @interface BCLStore : NSObject
 + (instancetype)sharedStore;

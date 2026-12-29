@@ -8,9 +8,9 @@
 #import <AVFoundation/AVFoundation.h>
 #import <MediaPlayer/MediaPlayer.h>
 
-NSNotificationName const BCLPlayerStateDidChangeNotification = @"BCLPlayerStateDidChangeNotification";
-NSNotificationName const BCLPlayerTimeDidUpdateNotification = @"BCLPlayerTimeDidUpdateNotification";
-NSNotificationName const BCLPlayerErrorNotification = @"BCLPlayerErrorNotification";
+NSString * const BCLPlayerStateDidChangeNotification = @"BCLPlayerStateDidChangeNotification";
+NSString * const BCLPlayerTimeDidUpdateNotification = @"BCLPlayerTimeDidUpdateNotification";
+NSString * const BCLPlayerErrorNotification = @"BCLPlayerErrorNotification";
 
 @interface BCLAudioPlayer ()
 @property (nonatomic, strong) AVPlayer *player;

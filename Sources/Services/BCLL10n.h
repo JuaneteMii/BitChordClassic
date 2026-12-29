@@ -2,7 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-extern NSNotificationName const BCLLanguageDidChangeNotification;
+extern NSString * const BCLLanguageDidChangeNotification;
 
 @interface BCLL10n : NSObject
 + (BOOL)isSpanish;

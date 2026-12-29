@@ -29,11 +29,11 @@ jobs:
           echo "Toolchain URL: $TOOLCHAIN_URL"
           curl -L "$TOOLCHAIN_URL" -o /tmp/toolchain.archive
           tar -xf /tmp/toolchain.archive -C "$HOME/theos/toolchain/linux/iphone" --strip-components=1 || tar -xf /tmp/toolchain.archive -C "$HOME/theos/toolchain/linux/iphone"
-          # Download iPhoneOS10.3.sdk (full armv7 32-bit + arm64 64-bit frameworks, deployment target iOS 8.0+)
+          # Download iPhoneOS9.3.sdk (full armv7 32-bit + arm64 64-bit symbols including objc_msgSend_stret)
           curl -L https://github.com/theos/sdks/archive/refs/heads/master.zip -o /tmp/sdks.zip
-          unzip -q /tmp/sdks.zip "sdks-master/iPhoneOS10.3.sdk/*" -d /tmp/sdks_ext
-          mv /tmp/sdks_ext/sdks-master/iPhoneOS10.3.sdk "$HOME/theos/sdks/"
-          ls -la "$HOME/theos/sdks/iPhoneOS10.3.sdk"
+          unzip -q /tmp/sdks.zip "sdks-master/iPhoneOS9.3.sdk/*" -d /tmp/sdks_ext
+          mv /tmp/sdks_ext/sdks-master/iPhoneOS9.3.sdk "$HOME/theos/sdks/"
+          ls -la "$HOME/theos/sdks/iPhoneOS9.3.sdk"
           ls -la "$HOME/theos/toolchain/linux/iphone/bin" | head -n 20
 
       - name: Build BitChordClassic (armv7 + arm64, iOS 8.0+)

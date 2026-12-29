@@ -1,6 +1,6 @@
 #import "BCLL10n.h"
 
-NSNotificationName const BCLLanguageDidChangeNotification = @"BCLLanguageDidChangeNotification";
+NSString * const BCLLanguageDidChangeNotification = @"BCLLanguageDidChangeNotification";
 static NSString * const kLangKey = @"bcl.language";
 
 @implementation BCLL10n

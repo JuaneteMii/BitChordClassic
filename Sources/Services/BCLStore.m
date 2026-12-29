@@ -1,7 +1,7 @@
 #import "BCLStore.h"
 
-NSNotificationName const BCLLibraryDidChangeNotification = @"BCLLibraryDidChangeNotification";
-NSNotificationName const BCLThemeDidChangeNotification = @"BCLThemeDidChangeNotification";
+NSString * const BCLLibraryDidChangeNotification = @"BCLLibraryDidChangeNotification";
+NSString * const BCLThemeDidChangeNotification = @"BCLThemeDidChangeNotification";
 
 @interface BCLStore ()
 @property (nonatomic, strong) NSMutableArray<BCLTrack *> *favsMut;
