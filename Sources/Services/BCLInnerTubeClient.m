@@ -62,13 +62,17 @@
     req.HTTPMethod = @"POST";
     [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     [req setValue:@"https://music.youtube.com" forHTTPHeaderField:@"Origin"];
+    [req setValue:@"https://music.youtube.com" forHTTPHeaderField:@"X-Origin"];
     [req setValue:@"https://music.youtube.com/" forHTTPHeaderField:@"Referer"];
+    [req setValue:@"67" forHTTPHeaderField:@"X-YouTube-Client-Name"];
+    [req setValue:@"1.20241218.01.00" forHTTPHeaderField:@"X-YouTube-Client-Version"];
     [req setValue:@"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" forHTTPHeaderField:@"User-Agent"];
 
     if (authenticated) {
         NSString *cookie = [BCLStore sharedStore].youtubeCookie;
         if (cookie.length > 0) {
             [req setValue:cookie forHTTPHeaderField:@"Cookie"];
+            [req setValue:@"0" forHTTPHeaderField:@"X-Goog-AuthUser"];
             NSString *auth = [self sapisidHashFromCookie:cookie];
             if (auth) [req setValue:auth forHTTPHeaderField:@"Authorization"];
         }
@@ -122,6 +126,46 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(shelves);
         });
+    }] resume];
+}
+
+#pragma mark - Signed-In Library Sync
+
+- (void)fetchLibraryPlaylists:(void (^)(NSArray<BCLCollection *> *))completion {
+    if ([BCLStore sharedStore].youtubeCookie.length == 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(@[]); });
+        return;
+    }
+    NSMutableURLRequest *req = [self webRemixRequest:@"browse" body:@{@"browseId": @"FEmusic_liked_playlists"} authenticated:YES];
+    [[self.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSMutableArray<BCLTrack *> *unused = [NSMutableArray array];
+        NSMutableArray<BCLCollection *> *cols = [NSMutableArray array];
+        if (data.length > 0) {
+            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([json isKindOfClass:[NSDictionary class]]) {
+                [self collectItemsFromNode:json tracks:unused collections:cols];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(cols); });
+    }] resume];
+}
+
+- (void)fetchLibrarySongs:(void (^)(NSArray<BCLTrack *> *))completion {
+    if ([BCLStore sharedStore].youtubeCookie.length == 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(@[]); });
+        return;
+    }
+    NSMutableURLRequest *req = [self webRemixRequest:@"browse" body:@{@"browseId": @"FEmusic_liked_videos"} authenticated:YES];
+    [[self.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSMutableArray<BCLTrack *> *tracks = [NSMutableArray array];
+        NSMutableArray<BCLCollection *> *unused = [NSMutableArray array];
+        if (data.length > 0) {
+            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([json isKindOfClass:[NSDictionary class]]) {
+                [self collectItemsFromNode:json tracks:tracks collections:unused];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(tracks); });
     }] resume];
 }
 

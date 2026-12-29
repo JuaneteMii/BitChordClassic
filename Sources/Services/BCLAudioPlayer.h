@@ -29,6 +29,9 @@ typedef NS_ENUM(NSInteger, BCLRepeatMode) {
 
 - (void)playTrack:(BCLTrack *)track queue:(nullable NSArray<BCLTrack *> *)queue startIndex:(NSInteger)index;
 - (void)jumpToIndex:(NSInteger)index;
+- (void)removeTrackAtIndex:(NSInteger)index;
+- (void)moveTrackFromIndex:(NSInteger)fromIndex toIndex:(NSInteger)toIndex;
+- (void)clearUpNext;
 - (void)togglePlayPause;
 - (void)play;
 - (void)pause;

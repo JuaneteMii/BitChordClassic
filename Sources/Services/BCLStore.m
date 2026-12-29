@@ -68,6 +68,9 @@ NSString * const BCLThemeDidChangeNotification = @"BCLThemeDidChangeNotification
 - (void)setYoutubeCookie:(NSString *)youtubeCookie {
     _youtubeCookie = [youtubeCookie copy];
     [self save];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:BCLLibraryDidChangeNotification object:nil];
+    });
 }
 
 - (BOOL)isFavorite:(BCLTrack *)track {

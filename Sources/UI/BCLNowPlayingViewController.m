@@ -7,6 +7,175 @@
 #import "BCLLyricsService.h"
 #import <MediaPlayer/MediaPlayer.h>
 
+// Authentic iOS 8.4.1 Apple Music "Up Next / A continuación" sheet (editable, reorderable, swipe-to-remove)
+@interface BCLUpNextViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UITableView *tableView;
+@end
+
+@implementation BCLUpNextViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor clearColor];
+
+    UIBlurEffect *blur = [UIBlurEffect effectWithStyle:[BCLTheme isDark] ? UIBlurEffectStyleDark : UIBlurEffectStyleLight];
+    UIVisualEffectView *bg = [[UIVisualEffectView alloc] initWithEffect:blur];
+    bg.frame = self.view.bounds;
+    bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:bg];
+
+    CGFloat w = [UIScreen mainScreen].bounds.size.width;
+    UIView *topBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 64)];
+    topBar.backgroundColor = [UIColor clearColor];
+    [self.view addSubview:topBar];
+
+    UILabel *titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(60, 26, w - 120, 30)];
+    titleLbl.font = [UIFont boldSystemFontOfSize:17];
+    titleLbl.textAlignment = NSTextAlignmentCenter;
+    titleLbl.textColor = [BCLTheme textPrimary];
+    titleLbl.text = [BCLL10n t:@"Up Next" es:@"A continuación"];
+    [topBar addSubview:titleLbl];
+
+    UIButton *okBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    okBtn.frame = CGRectMake(w - 58, 24, 48, 34);
+    okBtn.titleLabel.font = [UIFont boldSystemFontOfSize:17];
+    [okBtn setTitle:@"OK" forState:UIControlStateNormal];
+    [okBtn setTitleColor:[BCLTheme accentColor] forState:UIControlStateNormal];
+    [okBtn addTarget:self action:@selector(handleClose) forControlEvents:UIControlEventTouchUpInside];
+    [topBar addSubview:okBtn];
+
+    // Currently playing strip (matching image 1)
+    UIView *nowStrip = [[UIView alloc] initWithFrame:CGRectMake(0, 64, w, 58)];
+    nowStrip.backgroundColor = [UIColor colorWithWhite:[BCLTheme isDark] ? 1.0 : 0.0 alpha:0.06];
+    [self.view addSubview:nowStrip];
+
+    BCLTrack *cur = [BCLAudioPlayer sharedPlayer].currentTrack;
+    UIImageView *curArt = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 58, 58)];
+    curArt.contentMode = UIViewContentModeScaleAspectFill;
+    curArt.clipsToBounds = YES;
+    curArt.image = [BCLTheme artworkPlaceholder];
+    if (cur.artworkURL) {
+        [[BCLImageLoader sharedLoader] loadURL:cur.artworkURL completion:^(UIImage *img) {
+            if (img) curArt.image = img;
+        }];
+    }
+    [nowStrip addSubview:curArt];
+
+    UILabel *curTitle = [[UILabel alloc] initWithFrame:CGRectMake(68, 10, w - 80, 20)];
+    curTitle.font = [UIFont systemFontOfSize:16];
+    curTitle.textColor = [BCLTheme textPrimary];
+    curTitle.text = cur.title ?: @"";
+    [nowStrip addSubview:curTitle];
+
+    UILabel *curSub = [[UILabel alloc] initWithFrame:CGRectMake(68, 32, w - 80, 17)];
+    curSub.font = [UIFont systemFontOfSize:13];
+    curSub.textColor = [BCLTheme textSecondary];
+    curSub.text = cur.artist ?: @"";
+    [nowStrip addSubview:curSub];
+
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectMake(0, 122, w, self.view.bounds.size.height - 122) style:UITableViewStylePlain];
+    self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.tableView.backgroundColor = [UIColor clearColor];
+    self.tableView.separatorColor = [BCLTheme separatorColor];
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    self.tableView.rowHeight = 56;
+    self.tableView.editing = YES;
+    self.tableView.allowsSelectionDuringEditing = YES;
+    self.tableView.tableFooterView = [[UIView alloc] init];
+    [self.view addSubview:self.tableView];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reload) name:BCLPlayerStateDidChangeNotification object:nil];
+}
+
+- (void)reload { [self.tableView reloadData]; }
+- (void)handleClose { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (void)handleClear {
+    [[BCLAudioPlayer sharedPlayer] clearUpNext];
+    [self.tableView reloadData];
+}
+
+- (NSInteger)upNextStartIndex {
+    return MAX(0, [BCLAudioPlayer sharedPlayer].currentIndex + 1);
+}
+
+- (NSInteger)upNextCount {
+    NSInteger total = (NSInteger)[BCLAudioPlayer sharedPlayer].queue.count;
+    NSInteger start = [self upNextStartIndex];
+    return MAX(0, total - start);
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return 30; }
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    CGFloat w = tableView.bounds.size.width;
+    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 30)];
+    hdr.backgroundColor = [UIColor colorWithWhite:[BCLTheme isDark] ? 1.0 : 0.0 alpha:0.08];
+
+    UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, w - 84, 30)];
+    lbl.font = [UIFont systemFontOfSize:11];
+    lbl.textColor = [BCLTheme textPrimary];
+    NSInteger c = [self upNextCount];
+    lbl.text = [NSString stringWithFormat:@"%@: %ld %@",
+                [BCLL10n t:@"UP NEXT" es:@"A CONTINUACIÓN"],
+                (long)c,
+                (c == 1 ? [BCLL10n t:@"SONG" es:@"CANCIÓN"] : [BCLL10n t:@"SONGS" es:@"CANCIONES"])];
+    [hdr addSubview:lbl];
+
+    UIButton *clearBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    clearBtn.frame = CGRectMake(w - 72, 0, 64, 30);
+    clearBtn.titleLabel.font = [UIFont systemFontOfSize:13];
+    [clearBtn setTitle:[BCLL10n t:@"Clear" es:@"Vaciar"] forState:UIControlStateNormal];
+    [clearBtn setTitleColor:[BCLTheme textPrimary] forState:UIControlStateNormal];
+    [clearBtn addTarget:self action:@selector(handleClear) forControlEvents:UIControlEventTouchUpInside];
+    [hdr addSubview:clearBtn];
+
+    return hdr;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return [self upNextCount];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"QCell"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"QCell"];
+    NSInteger qIdx = [self upNextStartIndex] + indexPath.row;
+    BCLTrack *t = [BCLAudioPlayer sharedPlayer].queue[qIdx];
+    cell.backgroundColor = [UIColor clearColor];
+    cell.textLabel.text = t.title;
+    cell.textLabel.textColor = [BCLTheme textPrimary];
+    cell.detailTextLabel.text = t.artist;
+    cell.detailTextLabel.textColor = [BCLTheme textSecondary];
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSInteger qIdx = [self upNextStartIndex] + indexPath.row;
+    [[BCLAudioPlayer sharedPlayer] jumpToIndex:qIdx];
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath { return YES; }
+- (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)indexPath { return YES; }
+
+- (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (editingStyle == UITableViewCellEditingStyleDelete) {
+        NSInteger qIdx = [self upNextStartIndex] + indexPath.row;
+        [[BCLAudioPlayer sharedPlayer] removeTrackAtIndex:qIdx];
+        [tableView reloadData];
+    }
+}
+
+- (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)sourceIndexPath toIndexPath:(NSIndexPath *)destinationIndexPath {
+    NSInteger start = [self upNextStartIndex];
+    [[BCLAudioPlayer sharedPlayer] moveTrackFromIndex:(start + sourceIndexPath.row) toIndex:(start + destinationIndexPath.row)];
+}
+
+@end
+
 @interface BCLNowPlayingViewController ()
 @property (nonatomic, strong) UIView *tintBackdrop;
 @property (nonatomic, strong) UIVisualEffectView *blurView;
@@ -24,6 +193,8 @@
 @property (nonatomic, strong) UIButton *nextButton;
 @property (nonatomic, strong) UIButton *queueButton;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
+@property (nonatomic, strong) UIImageView *volMinIcon;
+@property (nonatomic, strong) UIImageView *volMaxIcon;
 @property (nonatomic, strong) MPVolumeView *volumeView;
 @property (nonatomic, strong) UIButton *lyricsButton;
 @property (nonatomic, strong) UIButton *shuffleButton;
@@ -66,12 +237,10 @@
 - (void)setupUI {
     CGFloat w = [UIScreen mainScreen].bounds.size.width;
     CGFloat h = [UIScreen mainScreen].bounds.size.height;
-    // Full-bleed edge-to-edge square cover art on top (iOS 8.4.1 Apple Music signature look!)
     CGFloat artSide = MIN(w, MAX(210, h - 256));
 
     self.view.backgroundColor = [UIColor colorWithWhite:0.92 alpha:1.0];
 
-    // Color-tinted frosted backdrop for lower half (matching Ray of Light / Ariana screenshots)
     self.tintBackdrop = [[UIView alloc] initWithFrame:self.view.bounds];
     self.tintBackdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tintBackdrop.backgroundColor = [UIColor colorWithWhite:0.86 alpha:1.0];
@@ -90,17 +259,16 @@
     self.artworkView.image = [BCLTheme artworkPlaceholder];
     [self.view addSubview:self.artworkView];
 
-    // Circular translucent down-chevron in top-left corner (exact iOS 8.4.1 position, easy tap target)
+    // Compact authentic iOS 8.4.1 circular down-chevron in top-left corner
     self.dismissButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.dismissButton.frame = CGRectMake(12, 24, 34, 34);
-    self.dismissButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.70];
-    self.dismissButton.layer.cornerRadius = 17;
+    self.dismissButton.frame = CGRectMake(12, 26, 26, 26);
+    self.dismissButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.65];
+    self.dismissButton.layer.cornerRadius = 13;
     self.dismissButton.tintColor = [UIColor colorWithWhite:0.1 alpha:1.0];
-    [self.dismissButton setImage:[BCLTheme icon:BCLIconChevronDown size:18] forState:UIControlStateNormal];
+    [self.dismissButton setImage:[BCLTheme icon:BCLIconChevronDown size:13] forState:UIControlStateNormal];
     [self.dismissButton addTarget:self action:@selector(handleDismiss) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.dismissButton];
 
-    // Edge-to-edge thin scrubber right along the bottom edge of the artwork
     self.scrubber = [[UISlider alloc] initWithFrame:CGRectMake(0, artSide - 12, w, 24)];
     self.scrubber.minimumTrackTintColor = [BCLTheme accentColor];
     self.scrubber.maximumTrackTintColor = [UIColor colorWithWhite:0.5 alpha:0.35];
@@ -130,7 +298,6 @@
     CGFloat lowerTop = timeY + 20;
     CGFloat lowerH = h - lowerTop;
 
-    // Title & Artist centered
     self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, lowerTop + lowerH * 0.02, w - 32, 24)];
     self.titleLabel.font = [UIFont boldSystemFontOfSize:18];
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
@@ -141,7 +308,6 @@
     self.artistLabel.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:self.artistLabel];
 
-    // 5-icon iOS 8.4.1 transport row: [♡] [⏮] [▶/❚❚] [⏭] [☰]
     CGFloat transportY = lowerTop + lowerH * 0.36;
     self.favButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.favButton.frame = CGRectMake(14, transportY - 18, 36, 36);
@@ -177,13 +343,23 @@
     [self.queueButton addTarget:self action:@selector(handleQueue) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.queueButton];
 
-    // Volume slider + AirPlay
+    // Volume slider flanked by authentic iOS 8.4.1 speaker icons + dark/tinted AirPlay icon!
     CGFloat volY = lowerTop + lowerH * 0.62;
-    self.volumeView = [[MPVolumeView alloc] initWithFrame:CGRectMake(24, volY, w - 48, 28)];
-    self.volumeView.tintColor = [BCLTheme accentColor];
+    self.volMinIcon = [[UIImageView alloc] initWithFrame:CGRectMake(18, volY + 6, 14, 14)];
+    self.volMinIcon.contentMode = UIViewContentModeScaleAspectFit;
+    self.volMinIcon.image = [[UIImage imageNamed:@"ios8_vol_min"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    [self.view addSubview:self.volMinIcon];
+
+    self.volumeView = [[MPVolumeView alloc] initWithFrame:CGRectMake(38, volY, w - 76, 28)];
+    self.volumeView.tintColor = [BCLTheme isDark] ? [UIColor whiteColor] : [UIColor colorWithWhite:0.2 alpha:1.0];
+    [self.volumeView setRouteButtonImage:[BCLTheme icon:BCLIconAirPlay size:19] forState:UIControlStateNormal];
     [self.view addSubview:self.volumeView];
 
-    // Bottom 4-icon bar: [Lyrics] [Shuffle] [Repeat] [More]
+    self.volMaxIcon = [[UIImageView alloc] initWithFrame:CGRectMake(w - 32, volY + 5, 16, 16)];
+    self.volMaxIcon.contentMode = UIViewContentModeScaleAspectFit;
+    self.volMaxIcon.image = [[UIImage imageNamed:@"ios8_vol_max"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    [self.view addSubview:self.volMaxIcon];
+
     CGFloat botY = h - 42;
     CGFloat seg = w / 4.0;
     self.lyricsButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -225,6 +401,9 @@
     self.queueButton.tintColor = self.controlsPrimary;
     self.lyricsButton.tintColor = self.controlsPrimary;
     self.moreButton.tintColor = self.controlsPrimary;
+    self.volMinIcon.tintColor = self.controlsSecondary;
+    self.volMaxIcon.tintColor = self.controlsSecondary;
+    self.volumeView.tintColor = self.controlsPrimary;
 }
 
 - (void)applyCoverArtTint:(UIImage *)image {
@@ -311,22 +490,9 @@
 }
 
 - (void)handleQueue {
-    NSArray<BCLTrack *> *q = [BCLAudioPlayer sharedPlayer].queue;
-    NSMutableString *msg = [NSMutableString string];
-    NSInteger idx = [BCLAudioPlayer sharedPlayer].currentIndex;
-    NSInteger count = 0;
-    for (NSInteger i = idx + 1; i < (NSInteger)q.count && count < 12; i++, count++) {
-        BCLTrack *t = q[i];
-        [msg appendFormat:@"%ld. %@ — %@\n", (long)(count + 1), t.title, t.artist];
-    }
-    if (msg.length == 0) {
-        [msg appendString:[BCLL10n t:@"Up Next: 0 songs" es:@"A continuación: 0 canciones"]];
-    }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[BCLL10n t:@"Up Next" es:@"A continuación"]
-                                                                   message:msg
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    BCLUpNextViewController *upNext = [[BCLUpNextViewController alloc] init];
+    upNext.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    [self presentViewController:upNext animated:YES completion:nil];
 }
 
 - (void)scrubDown { self.isScrubbing = YES; }

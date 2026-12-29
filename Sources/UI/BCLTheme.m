@@ -265,16 +265,25 @@
             break;
         }
         case BCLIconLyrics: {
-            // Ultra-thin 1.1pt iOS 8.4.1 style lyrics speech bubble
-            UIBezierPath *box = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(s * 0.16, s * 0.20, s * 0.68, s * 0.56) cornerRadius:s * 0.14];
-            box.lineWidth = 1.1;
-            [box stroke];
+            // Crisp geometric iOS 8.4.1 thin-line speech bubble with sharp corners & tail
+            UIBezierPath *p = [UIBezierPath bezierPath];
+            [p moveToPoint:CGPointMake(s * 0.14, s * 0.22)];
+            [p addLineToPoint:CGPointMake(s * 0.86, s * 0.22)];
+            [p addLineToPoint:CGPointMake(s * 0.86, s * 0.70)];
+            [p addLineToPoint:CGPointMake(s * 0.38, s * 0.70)];
+            [p addLineToPoint:CGPointMake(s * 0.22, s * 0.84)];
+            [p addLineToPoint:CGPointMake(s * 0.24, s * 0.70)];
+            [p addLineToPoint:CGPointMake(s * 0.14, s * 0.70)];
+            [p closePath];
+            p.lineWidth = 1.05;
+            p.lineJoinStyle = kCGLineJoinMiter;
+            [p stroke];
             UIBezierPath *lines = [UIBezierPath bezierPath];
-            [lines moveToPoint:CGPointMake(s * 0.30, s * 0.40)];
-            [lines addLineToPoint:CGPointMake(s * 0.70, s * 0.40)];
-            [lines moveToPoint:CGPointMake(s * 0.30, s * 0.56)];
-            [lines addLineToPoint:CGPointMake(s * 0.56, s * 0.56)];
-            lines.lineWidth = 1.1;
+            [lines moveToPoint:CGPointMake(s * 0.28, s * 0.40)];
+            [lines addLineToPoint:CGPointMake(s * 0.72, s * 0.40)];
+            [lines moveToPoint:CGPointMake(s * 0.28, s * 0.54)];
+            [lines addLineToPoint:CGPointMake(s * 0.58, s * 0.54)];
+            lines.lineWidth = 1.05;
             [lines stroke];
             break;
         }

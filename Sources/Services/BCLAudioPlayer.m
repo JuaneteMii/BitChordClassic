@@ -66,6 +66,41 @@ NSString * const BCLPlayerErrorNotification = @"BCLPlayerErrorNotification";
 
 - (NSArray<BCLTrack *> *)queue { return [self.queueMut copy]; }
 
+- (void)removeTrackAtIndex:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)self.queueMut.count) return;
+    if (index == self.currentIndex) return;
+    [self.queueMut removeObjectAtIndex:index];
+    if (index < self.currentIndex) self.currentIndex--;
+    [[BCLStore sharedStore] saveLastQueue:self.queueMut index:self.currentIndex];
+    [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerStateDidChangeNotification object:nil];
+}
+
+- (void)moveTrackFromIndex:(NSInteger)fromIndex toIndex:(NSInteger)toIndex {
+    if (fromIndex < 0 || fromIndex >= (NSInteger)self.queueMut.count) return;
+    if (toIndex < 0 || toIndex >= (NSInteger)self.queueMut.count || fromIndex == toIndex) return;
+    BCLTrack *t = self.queueMut[fromIndex];
+    [self.queueMut removeObjectAtIndex:fromIndex];
+    [self.queueMut insertObject:t atIndex:toIndex];
+    if (self.currentIndex == fromIndex) {
+        self.currentIndex = toIndex;
+    } else if (fromIndex < self.currentIndex && toIndex >= self.currentIndex) {
+        self.currentIndex--;
+    } else if (fromIndex > self.currentIndex && toIndex <= self.currentIndex) {
+        self.currentIndex++;
+    }
+    [[BCLStore sharedStore] saveLastQueue:self.queueMut index:self.currentIndex];
+    [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerStateDidChangeNotification object:nil];
+}
+
+- (void)clearUpNext {
+    if (self.currentIndex >= 0 && self.currentIndex + 1 < (NSInteger)self.queueMut.count) {
+        NSRange range = NSMakeRange(self.currentIndex + 1, self.queueMut.count - (self.currentIndex + 1));
+        [self.queueMut removeObjectsInRange:range];
+        [[BCLStore sharedStore] saveLastQueue:self.queueMut index:self.currentIndex];
+        [[NSNotificationCenter defaultCenter] postNotificationName:BCLPlayerStateDidChangeNotification object:nil];
+    }
+}
+
 - (nullable BCLTrack *)currentTrack {
     if (self.currentIndex >= 0 && self.currentIndex < (NSInteger)self.queueMut.count) {
         return self.queueMut[self.currentIndex];

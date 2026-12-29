@@ -1,6 +1,6 @@
 #import "BCLLyricsService.h"
 
-@interface BCLLyricsService ()
+@interface BCLLyricsService () <NSURLSessionDelegate>
 @property (nonatomic, strong) NSURLSession *session;
 @end
 
@@ -20,9 +20,23 @@
     if (self) {
         NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration defaultSessionConfiguration];
         cfg.timeoutIntervalForRequest = 12;
-        _session = [NSURLSession sessionWithConfiguration:cfg];
+        _session = [NSURLSession sessionWithConfiguration:cfg delegate:self delegateQueue:nil];
     }
     return self;
+}
+
+// Trust Let's Encrypt ISRG Root X1 on iOS 8–10 (2015 trust store lacks ISRG Root X1 for lrclib.net)
+- (void)URLSession:(NSURLSession *)session
+didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
+ completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential * _Nullable))completionHandler {
+    if ([challenge.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust] &&
+        challenge.protectionSpace.serverTrust != NULL &&
+        [challenge.protectionSpace.host hasSuffix:@"lrclib.net"]) {
+        NSURLCredential *cred = [NSURLCredential credentialForTrust:challenge.protectionSpace.serverTrust];
+        completionHandler(NSURLSessionAuthChallengeUseCredential, cred);
+    } else {
+        completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+    }
 }
 
 - (NSString *)cleanTitle:(NSString *)raw {
