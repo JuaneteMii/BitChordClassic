@@ -31,6 +31,6 @@ BitChordClassic_FILES := \
 
 BitChordClassic_FRAMEWORKS := UIKit Foundation AVFoundation MediaPlayer CoreGraphics QuartzCore Security WebKit
 BitChordClassic_CFLAGS := -fobjc-arc -ISources/App -ISources/Models -ISources/Services -ISources/UI -Wno-deprecated-declarations
-BitChordClassic_LDFLAGS := -lc++
+BitChordClassic_LDFLAGS := -lc++ -lc++abi
 
 include $(THEOS_MAKE_PATH)/application.mk
