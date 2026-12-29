@@ -64,6 +64,41 @@
 }
 
 + (UIImage *)icon:(BCLIcon)icon size:(CGFloat)s {
+    NSString *assetName = nil;
+    switch (icon) {
+        case BCLIconForYou:      assetName = @"ios8_tab_foryou"; break;
+        case BCLIconExplore:     assetName = @"ios8_tab_explore"; break;
+        case BCLIconLibrary:     assetName = @"ios8_tab_library"; break;
+        case BCLIconSettings:    assetName = @"ios8_tab_settings"; break;
+        case BCLIconPlay:        assetName = @"ios8_play"; break;
+        case BCLIconPause:       assetName = @"ios8_pause"; break;
+        case BCLIconNext:        assetName = @"ios8_next"; break;
+        case BCLIconPrevious:    assetName = @"ios8_prev"; break;
+        case BCLIconShuffle:     assetName = @"ios8_shuffle"; break;
+        case BCLIconRepeat:      assetName = @"ios8_repeat"; break;
+        case BCLIconHeart:       assetName = @"ios8_heart"; break;
+        case BCLIconHeartFilled: assetName = @"ios8_heart_filled"; break;
+        case BCLIconMore:        assetName = @"ios8_more"; break;
+        case BCLIconChevronDown: assetName = @"ios8_chevron"; break;
+        case BCLIconQueue:       assetName = @"ios8_queue"; break;
+        default: break;
+    }
+    if (assetName) {
+        UIImage *raw = [UIImage imageNamed:assetName];
+        if (raw) {
+            CGSize src = raw.size;
+            if (src.width > 0 && src.height > 0) {
+                CGFloat ratio = MIN(s / src.width, s / src.height);
+                CGSize dst = CGSizeMake(src.width * ratio, src.height * ratio);
+                UIGraphicsBeginImageContextWithOptions(CGSizeMake(s, s), NO, [UIScreen mainScreen].scale);
+                [raw drawInRect:CGRectMake((s - dst.width) * 0.5, (s - dst.height) * 0.5, dst.width, dst.height)];
+                UIImage *scaled = UIGraphicsGetImageFromCurrentImageContext();
+                UIGraphicsEndImageContext();
+                return [scaled imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            }
+        }
+    }
+
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(s, s), NO, [UIScreen mainScreen].scale);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     [[UIColor blackColor] setFill];
